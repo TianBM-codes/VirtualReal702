@@ -46,7 +46,7 @@ DB_CONFIG = {
     "password": str(_cfg(_SERVICE_CONFIG, "DB_PASSWORD", "sipesc")),
     "database": str(_cfg(_SERVICE_CONFIG, "DB_DATABASE", "db_simu_real_test")),
     "charset": str(_cfg(_SERVICE_CONFIG, "DB_CHARSET", "utf8mb4")),
-    # MySQLConnectionPool opens `pool_size` real connections when it is built,
+    # The PyMySQL pool opens `pool_size` real connections when it is built,
     # so this value is also the startup cost of the first DB touch.
     "pool_size": max(1, int(_cfg(_SERVICE_CONFIG, "DB_POOL_SIZE", 10))),
     # Without this, an unreachable DB_HOST blocks on the OS TCP timeout

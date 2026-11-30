@@ -2,8 +2,6 @@ import logging
 import threading
 import time
 
-import mysql.connector
-import mysql.connector.pooling
 
 try:
     from VirtualReal702.config import DB_CONFIG, DB_DIALECT, DB_ENSURE_TABLES
@@ -1071,7 +1069,7 @@ def _connection_kwargs():
         "database": DB_CONFIG["database"],
         "charset": DB_CONFIG["charset"],
         "connect_timeout": int(DB_CONFIG.get("connect_timeout", 5)),
-        "use_pure": True,
+        "autocommit": False,
     }
 
 
@@ -1089,18 +1087,13 @@ def _get_connection_pool():
                     from db_dameng import DamengPool
                 _connection_pool = DamengPool(DB_CONFIG, CREATE_TABLE_SQL_LIST)
                 return _connection_pool
-            pool_name = str(DB_CONFIG.get("pool_name", "virtualreal702_pool"))
+            try:
+                from VirtualReal702.db_mysql import MySQLPool
+            except ImportError:
+                from db_mysql import MySQLPool
             pool_size = max(1, int(DB_CONFIG.get("pool_size", 10)))
-            pool_reset_session = bool(DB_CONFIG.get("pool_reset_session", True))
-            # The constructor opens `pool_size` connections serially, so this
-            # costs pool_size × (TCP connect + handshake) against DB_HOST.
             started = time.perf_counter()
-            _connection_pool = mysql.connector.pooling.MySQLConnectionPool(
-                pool_name=pool_name,
-                pool_size=pool_size,
-                pool_reset_session=pool_reset_session,
-                **_connection_kwargs(),
-            )
+            _connection_pool = MySQLPool(pool_size, **_connection_kwargs())
             logger.info(
                 "MySQL pool ready: %s:%s size=%d in %.2fs",
                 DB_CONFIG["host"], DB_CONFIG["port"], pool_size,
@@ -1127,7 +1120,7 @@ def initialize_database_runtime(*, ensure_tables: bool = True, warm_connection: 
     if warm_connection:
         conn = get_connection()
         try:
-            conn.ping(reconnect=True, attempts=1, delay=0)
+            conn.ping(reconnect=True)
         finally:
             conn.close()
     if ensure_tables:

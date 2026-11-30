@@ -5,7 +5,7 @@
 ## 主要问题
 
 1. 连接层写死 MySQL
-   - `db.py` 使用 `mysql.connector` 和 `mysql.connector.pooling.MySQLConnectionPool`。
+   - `db.py` 使用 `PyMySQL` 和 `DBUtils.PooledDB`（由 `db_mysql.py` 封装）。
    - `requirements.txt` 只有 MySQL 驱动，没有 `dmPython` 或 `pyodbc`。
 
 2. DDL 写法偏 MySQL

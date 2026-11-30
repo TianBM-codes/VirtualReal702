@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
-import mysql.connector
+import pymysql
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -161,14 +161,13 @@ def main() -> int:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    conn = mysql.connector.connect(
+    conn = pymysql.connect(
         host=args.host,
         port=args.port,
         user=args.user,
         password=args.password,
         database=args.database,
         charset=args.charset,
-        use_pure=True,
     )
     try:
         snapshot = {

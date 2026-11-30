@@ -28,7 +28,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Any, Iterable
 
-import mysql.connector
+import pymysql
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -461,14 +461,13 @@ def _row_hash(rows: Iterable[Iterable[Any]]) -> str:
 
 
 def _connect_mysql(args):
-    return mysql.connector.connect(
+    return pymysql.connect(
         host=args.mysql_host,
         port=args.mysql_port,
         user=args.mysql_user,
         password=args.mysql_password,
         database=args.mysql_database,
         charset=args.mysql_charset,
-        use_pure=True,
     )
 
 

@@ -28,7 +28,7 @@ def main():
         run(
             args.workspace.resolve(), args.csv, args.name, args.dry_run,
             args.display_name or "最终参数修正百分比", field,
-            step="BayesianUpdate", group_prefix="bayesian_manual_", frame_value=1.0,
+            step="BayesianUpdate", group_prefix="bayesian_", frame_value=1.0,
         )
     except (ValueError, OSError, KeyError) as exc:
         parser.exit(1, f"导入失败：{exc}\n")

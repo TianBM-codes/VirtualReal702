@@ -6,7 +6,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from mysql.connector import IntegrityError
+from pymysql import IntegrityError
 
 
 @pytest.mark.skipif(os.environ.get("RUN_LOAD_LEVEL_MYSQL_TEST") != "1", reason="requires configured MySQL")

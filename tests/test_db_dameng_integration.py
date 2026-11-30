@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(os.getenv("RUN_MYSQL_DM_INTEGRATION") != "1",
 def test_mysql_dm_insert_upsert_batch_nullable_keys_identity_and_rollback():
     from config import _SERVICE_CONFIG
     from db_dameng import DamengPool
-    import mysql.connector
+    import pymysql
     pytest.importorskip("dmPython")
 
     table = "odb_verify_" + uuid4().hex[:12]
@@ -34,7 +34,7 @@ def test_mysql_dm_insert_upsert_batch_nullable_keys_identity_and_rollback():
         for key, default in {"host": "localhost", "port": 3306, "user": "root", "password": "",
                              "database": "db_simu_real_test"}.items()}
     mysql_config["port"] = int(mysql_config["port"])
-    mysql = mysql.connector.connect(**mysql_config)
+    mysql = pymysql.connect(**mysql_config)
     config = {"host": os.getenv("DM_HOST", _SERVICE_CONFIG.get("DM_HOST", "localhost")),
               "port": int(os.getenv("DM_PORT", _SERVICE_CONFIG.get("DM_PORT", 5236))),
               "user": os.getenv("DM_USER", _SERVICE_CONFIG.get("DM_USER", "SYSDBA")),

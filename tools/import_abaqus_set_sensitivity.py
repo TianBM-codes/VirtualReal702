@@ -16,7 +16,7 @@ FIELD = "ABAQUS_MANUAL_SENSITIVITY"
 
 
 def run(workspace, csv_path, name, dry_run, response_name=None, parameter_name=FIELD,
-        *, step=STEP, group_prefix="sensitivity_manual_", frame_value=0.0):
+        *, step=STEP, group_prefix="sensitivity_", frame_value=0.0):
     if not re.fullmatch(r"[\w -]+", parameter_name) or not parameter_name.strip():
         raise ValueError("--parameter-name 只能包含文字、数字、空格、下划线和连字符")
     response_name = (response_name or name).strip() or name
