@@ -69,7 +69,7 @@ def store_rows(project_id, rows, update_existing=False, work_condition_id=None, 
     try:
         ensure_test_load_level_schema(cursor)
         connection.commit()
-        sql = """INSERT INTO t_mt_py_test_load_level_data
+        sql = """INSERT INTO t_py_test_load_level_data
             (project_id, sensor, load_level, reading_value, unit, remark, work_condition_id, measurement_id)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s)"""
         if update_existing:

@@ -11,7 +11,7 @@ except ImportError:  # pragma: no cover - local direct run fallback
 logger = logging.getLogger(__name__)
 
 CREATE_TEST_LOAD_LEVEL_DATA_TABLE_SQL = """
-    CREATE TABLE IF NOT EXISTS t_mt_py_test_load_level_data (
+    CREATE TABLE IF NOT EXISTS t_py_test_load_level_data (
         id BIGINT NOT NULL AUTO_INCREMENT,
         project_id BIGINT NOT NULL COMMENT '工程ID',
         work_condition_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '工况ID，空字符串兼容历史数据',
@@ -1157,20 +1157,20 @@ def ensure_test_load_level_schema(cursor):
          "(CASE WHEN sample_index IS NULL THEN load_level ELSE NULL END) STORED"),
     ):
         cursor.execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s "
-                       "AND TABLE_NAME=%s AND COLUMN_NAME=%s", (DB_CONFIG["database"], "t_mt_py_test_load_level_data", column))
+                       "AND TABLE_NAME=%s AND COLUMN_NAME=%s", (DB_CONFIG["database"], "t_py_test_load_level_data", column))
         if cursor.fetchone() is None:
-            cursor.execute("ALTER TABLE t_mt_py_test_load_level_data ADD COLUMN " + definition)
+            cursor.execute("ALTER TABLE t_py_test_load_level_data ADD COLUMN " + definition)
     for name, columns in (
         ("uk_project_sensor_level", ["project_id", "work_condition_id", "measurement_id", "sensor", "legacy_load_level"]),
         ("uk_project_sensor_sample", ["project_id", "work_condition_id", "measurement_id", "sensor", "sample_index"]),
     ):
         cursor.execute("SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=%s "
                        "AND TABLE_NAME=%s AND INDEX_NAME=%s ORDER BY SEQ_IN_INDEX",
-                       (DB_CONFIG["database"], "t_mt_py_test_load_level_data", name))
+                       (DB_CONFIG["database"], "t_py_test_load_level_data", name))
         existing = [row["COLUMN_NAME"] if isinstance(row, dict) else row[0] for row in cursor.fetchall()]
         if existing != columns:
             prefix = "DROP INDEX " + name + ", " if existing else ""
-            cursor.execute("ALTER TABLE t_mt_py_test_load_level_data " + prefix +
+            cursor.execute("ALTER TABLE t_py_test_load_level_data " + prefix +
                            "ADD UNIQUE KEY " + name + " (" + ",".join(columns) + ")")
 
 

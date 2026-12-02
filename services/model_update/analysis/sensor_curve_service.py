@@ -14,7 +14,7 @@ def get_sensor_curve(project_id, sensor, work_condition_id=None, measurement_id=
     cursor = connection.cursor(dictionary=True)
     try:
         cursor.execute("""SELECT load_level, sample_index, reading_value, unit
-            FROM t_mt_py_test_load_level_data
+            FROM t_py_test_load_level_data
             WHERE project_id = %s AND sensor = %s AND work_condition_id = %s AND measurement_id = %s
             ORDER BY CASE WHEN sample_index IS NULL THEN load_level ELSE sample_index END, id""",
                        (project_id, sensor, condition, measurement))
@@ -48,7 +48,7 @@ def get_sensor_curve(project_id, sensor, work_condition_id=None, measurement_id=
         return {"project_id": project_id, "sensor": sensor, "curve_type": "sensor",
                 "work_condition_id": condition, "measurement_id": measurement,
                 "data": curves, "unit": next(iter(units), None), "axis_label": axis_label,
-                "source": "t_mt_py_test_load_level_data",
+                "source": "t_py_test_load_level_data",
                 "summary": {"curve_count": len(curves), "point_count": len(points)}}
     finally:
         cursor.close()

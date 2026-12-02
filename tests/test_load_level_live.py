@@ -53,7 +53,7 @@ def test_http_download_mysql_and_simright_protocol(monkeypatch, tmp_path):
         connection.commit()
         q.execute("SELECT pid FROM t_mt_py_project_config WHERE pid=%s", (project_id,))
         assert q.fetchone() is None, "Choose an unused integration-test project ID"
-        q.execute("SELECT id FROM t_mt_py_test_load_level_data WHERE project_id=%s", (project_id,))
+        q.execute("SELECT id FROM t_py_test_load_level_data WHERE project_id=%s", (project_id,))
         assert q.fetchone() is None
         connection.rollback()
         # Suppress commits ONLY within this test. Read/write through the same
@@ -97,10 +97,10 @@ def test_http_download_mysql_and_simright_protocol(monkeypatch, tmp_path):
         selected = comparison.get_simright_test_load_level_comparison(project_id, example_mode=False,
             work_condition_id="001", measurement_id="m-1", sensors=[{"name": "UP"}], steps=[42, None])
         assert selected["curves"][0]["data"] == [["4", 40.], ["5", 50.]]
-        q.execute("""INSERT INTO t_mt_py_test_load_level_data
+        q.execute("""INSERT INTO t_py_test_load_level_data
             (project_id,sensor,load_level,reading_value) VALUES (%s,'LEGACY',0,1)""", (project_id,))
         with pytest.raises(IntegrityError):
-            q.execute("""INSERT INTO t_mt_py_test_load_level_data
+            q.execute("""INSERT INTO t_py_test_load_level_data
                 (project_id,sensor,load_level,reading_value) VALUES (%s,'LEGACY',0,2)""", (project_id,))
     finally:
         connection.rollback()

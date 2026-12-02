@@ -400,7 +400,7 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
 
     # print(f"sensor_name:{sensor_name}")
     wrapper_sensor_name = '"' + str(sensor_name) + '"'
-    sql = f"SELECT load_level, reading_value FROM `db_test_simu_real_test`.`t_mt_py_test_load_level_data` where project_id={measure_id} and sensor={wrapper_sensor_name};"
+    sql = f"SELECT load_level, reading_value FROM `db_test_simu_real_test`.`t_py_test_load_level_data` where project_id={measure_id} and sensor={wrapper_sensor_name};"
     print(sql)
     try:
         conn = get_connection()
@@ -428,7 +428,7 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
 
 
 def get_table_content(odb_load_case,measure_id):
-    sql = f"SELECT sensor,count(*) FROM `t_mt_py_test_load_level_data` where project_id={measure_id} GROUP BY sensor limit 1;"
+    sql = f"SELECT sensor,count(*) FROM `t_py_test_load_level_data` where project_id={measure_id} GROUP BY sensor limit 1;"
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -454,7 +454,7 @@ def get_table_content(odb_load_case,measure_id):
     json_data = json.loads(extra_json[0])
     axis_rows = json_data["test_load_level_import"]["axis_rows"]
     wrapper_sensor_name = '"' + str(sensor_name) + '"'
-    sql = f"SELECT load_level, reading_value FROM `db_test_simu_real_test`.`t_mt_py_test_load_level_data` where project_id={measure_id} and sensor={wrapper_sensor_name};"
+    sql = f"SELECT load_level, reading_value FROM `db_test_simu_real_test`.`t_py_test_load_level_data` where project_id={measure_id} and sensor={wrapper_sensor_name};"
     print(sql)
     try:
         conn = get_connection()

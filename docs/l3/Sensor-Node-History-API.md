@@ -60,7 +60,7 @@ ODB 只读打开，提取在独立 Abaqus Python 进程及服务器线程池执�
 {"project_id": 2026101601, "sensor": "DEMO_P01", "work_condition_id": "condition-001", "measurement_id": "measurement-001"}
 ```
 
-`sensor` 是传感器名称，查询限定工程，只读新表 `t_mt_py_test_load_level_data`。`work_condition_id`、`measurement_id` 为可选字符串，最长各 100 字符，按项目、测点、工况、测量精确查询；省略、null 或空字符串仅查询历史默认组。响应返回实际查询的两个标识。
+`sensor` 是传感器名称，查询限定工程，只读新表 `t_py_test_load_level_data`。`work_condition_id`、`measurement_id` 为可选字符串，最长各 100 字符，按项目、测点、工况、测量精确查询；省略、null 或空字符串仅查询历史默认组。响应返回实际查询的两个标识。
 每个传感器返回一条曲线，横坐标为加载级，纵坐标为实测值。旧 CSV 数据按加载值排序；
 TXT 导入数据按原始记录序号排列，横轴来自 `extra_json.test_load_level_import.axis_rows`，保留重复值和卸载顺序。
 指定工况或测量时，横轴来自 `extra_json.test_load_level_imports[work_condition_id][measurement_id].axis_rows`。
@@ -80,7 +80,7 @@ TXT 导入数据按原始记录序号排列，横轴来自 `extra_json.test_load
     "xaxis": ["0", "1"],
     "data": [["0", 0.1], ["1", 0.2]]
   }],
-  "source": "t_mt_py_test_load_level_data",
+  "source": "t_py_test_load_level_data",
   "unit": "mm",
   "summary": {"curve_count": 1, "point_count": 2}
 }
@@ -92,7 +92,7 @@ TXT 导入数据按原始记录序号排列，横轴来自 `extra_json.test_load
 
 ## 加载级试验数据表及导入脚本
 
-表：`t_mt_py_test_load_level_data`，由 `db.py` 的初始化流程创建；导入脚本也会自动创建。
+表：`t_py_test_load_level_data`，由 `db.py` 的初始化流程创建；导入脚本也会自动创建。
 
 | 字段 | 含义 |
 | --- | --- |

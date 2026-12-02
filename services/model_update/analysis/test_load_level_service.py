@@ -99,8 +99,8 @@ def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ig
                        (project_id,))
         cursor.execute("SELECT pid,extra_json FROM t_mt_py_project_config WHERE pid=%s FOR UPDATE", (project_id,))
         cursor.fetchall()
-        cursor.execute("DELETE FROM t_mt_py_test_load_level_data WHERE project_id=%s", (project_id,))
-        cursor.executemany("""INSERT INTO t_mt_py_test_load_level_data
+        cursor.execute("DELETE FROM t_py_test_load_level_data WHERE project_id=%s", (project_id,))
+        cursor.executemany("""INSERT INTO t_py_test_load_level_data
             (project_id,sensor,sample_index,load_level,reading_value,unit,remark)
             VALUES (%s,%s,%s,%s,%s,%s,'TXT import')""", [(project_id, *row) for row in rows])
         upsert_project_config(project_id, extra_json={"test_load_level_import": metadata}, cursor=cursor)
@@ -124,7 +124,7 @@ def load_test_data(project_id):
         metadata = decode_json(row["extra_json"]).get("test_load_level_import") if row else None
         if not metadata:
             raise NotFoundError("工程尚未导入试验 TXT", {"project_id": project_id})
-        cursor.execute("""SELECT sensor,sample_index,reading_value FROM t_mt_py_test_load_level_data
+        cursor.execute("""SELECT sensor,sample_index,reading_value FROM t_py_test_load_level_data
             WHERE project_id=%s ORDER BY sensor,sample_index,id""", (project_id,))
         readings = {name: [None] * metadata["sample_count"] for name in metadata["sensor_names"]}
         seen = set()
