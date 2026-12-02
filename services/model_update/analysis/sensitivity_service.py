@@ -1,3 +1,4 @@
+from src.analysis_run_log import analysis_logged
 import json
 import os
 import re
@@ -2857,6 +2858,7 @@ def _load_stored_sensitivity_run(*, project_id: int, batch_no: Optional[str]) ->
     }
 
 
+@analysis_logged("sensitivity")
 def store_dsa_sensitivity_results(
         *,
         project_id: int,
@@ -2995,6 +2997,7 @@ def store_dsa_sensitivity_results(
     return _run_with_project_sensitivity_status(project_id, _run)
 
 
+@analysis_logged("sensitivity")
 def run_sensitivity_inp_and_store(
         *,
         project_id: int,
@@ -3202,6 +3205,7 @@ def run_sensitivity_inp_and_store(
     return _run_with_project_sensitivity_status(project_id, _run)
 
 
+@analysis_logged("sensitivity")
 def generate_sensitivity_inp_and_store(
         *,
         project_id: int,

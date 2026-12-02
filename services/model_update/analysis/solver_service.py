@@ -1,3 +1,5 @@
+from src.analysis_run_log import analysis_log_directory, write_analysis_log
+from uuid import uuid4
 import os
 import re
 import shutil
@@ -576,17 +578,31 @@ def _run_local_solver(
     if timeout_sec is not None and int(timeout_sec) <= 0:
         raise ValidationError("timeout_sec 必须大于 0", {"timeout_sec": timeout_sec})
 
-    print(command)
+    log_dir = analysis_log_directory() or (workdir / "logs")
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_stem = f"{artifact_stem}_{time.time_ns()}_{uuid4().hex[:8]}"
+    stdout_path = log_dir / f"{log_stem}.stdout.log"
+    stderr_path = log_dir / f"{log_stem}.stderr.log"
+    write_analysis_log(json.dumps({"command": command, "workdir": str(workdir),
+                                  "stdout_log": str(stdout_path), "stderr_log": str(stderr_path)}), "solver_start")
+    def read_tail(path):
+        with path.open("rb") as stream:
+            stream.seek(0, 2)
+            stream.seek(max(0, stream.tell() - 16000))
+            return stream.read().decode(errors="replace")
+
     try:
-        result = subprocess.run(
-            command,
-            cwd=str(workdir),
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=int(timeout_sec) if timeout_sec is not None else None,
-            check=False,
-        )
+        with stdout_path.open("w", encoding="utf-8") as stdout_log, stderr_path.open("w", encoding="utf-8") as stderr_log:
+            result = subprocess.run(
+                command,
+                cwd=str(workdir),
+                stdout=stdout_log,
+                stderr=stderr_log,
+                text=True,
+                errors="replace",
+                timeout=int(timeout_sec) if timeout_sec is not None else None,
+                check=False,
+            )
     except FileNotFoundError as exc:
         raise ValidationError(
             f"未找到求解器可执行文件: {command[0]}",
@@ -599,23 +615,36 @@ def _run_local_solver(
                 "command": command,
                 "workdir": str(workdir),
                 "timeout_sec": timeout_sec,
-                "stdout_tail": _tail_text(exc.stdout or ""),
-                "stderr_tail": _tail_text(exc.stderr or ""),
+                "stdout_tail": _tail_text(read_tail(stdout_path)),
+                "stderr_tail": _tail_text(read_tail(stderr_path)),
+                "stdout_log_path": str(stdout_path),
+                "stderr_log_path": str(stderr_path),
             },
         ) from exc
 
+    stdout_text = result.stdout if result.stdout is not None else read_tail(stdout_path)
+    stderr_text = result.stderr if result.stderr is not None else read_tail(stderr_path)
+    write_analysis_log(f"returncode={result.returncode}", "solver_complete")
     payload = {
+        "stdout_log_path": str(stdout_path),
+        "stderr_log_path": str(stderr_path),
         "ok": result.returncode == 0,
         "returncode": int(result.returncode),
         "command": command,
         "workdir": str(workdir),
-        "stdout_tail": _tail_text(result.stdout),
-        "stderr_tail": _tail_text(result.stderr),
+        "stdout_tail": _tail_text(stdout_text),
+        "stderr_tail": _tail_text(stderr_text),
         "artifacts": _collect_artifacts(workdir, artifact_stem, artifact_suffixes),
     }
-    if _looks_like_abaqus_command(command) and _abaqus_output_has_error_markers(
-        result.stdout,
-        result.stderr,
+    def has_logged_error():
+        for path in (stdout_path, stderr_path):
+            with path.open(encoding="utf-8", errors="replace") as stream:
+                if any(_abaqus_output_has_error_markers(line, "") for line in stream):
+                    return True
+        return False
+
+    if _looks_like_abaqus_command(command) and (
+        _abaqus_output_has_error_markers(stdout_text, stderr_text) or has_logged_error()
     ):
         payload["ok"] = False
     if artifact_suffixes is _NASTRAN_ARTIFACT_SUFFIXES:

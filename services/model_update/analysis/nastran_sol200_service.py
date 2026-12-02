@@ -1,3 +1,4 @@
+from src.analysis_run_log import analysis_logged
 import copy
 import json
 import os
@@ -748,6 +749,7 @@ def sync_sol200_config_from_catalog(
     }
 
 
+@analysis_logged("sensitivity")
 def sync_generate_run_and_store_sol200_workflow(
     *,
     project_id: int,
@@ -1684,6 +1686,7 @@ def generate_sol200_workflow(
     return payload
 
 
+@analysis_logged("sensitivity")
 def run_sol200_workflow(
     *,
     project_id: Optional[int] = None,
@@ -1818,6 +1821,7 @@ def _project_workspace_manifest_path(project_id: int) -> str:
     return os.path.join(workspace, "manifest.db")
 
 
+@analysis_logged("sensitivity")
 def run_sol200_and_store_workflow(
     *,
     project_id: int,
@@ -1961,6 +1965,7 @@ def run_sol200_and_store_workflow(
         raise
 
 
+@analysis_logged("sensitivity")
 def run_sol200_modal_mac_and_store_workflow(
     *,
     project_id: int,
@@ -2200,6 +2205,7 @@ def run_sol200_modal_mac_and_store_workflow(
         raise
 
 
+@analysis_logged("sensitivity")
 def sync_run_sol200_modal_mac_and_store_workflow(
     *,
     project_id: int,
