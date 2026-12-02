@@ -1,3 +1,4 @@
+from src.analysis_run_log import write_analysis_log
 """Import the small nodal payload of a DSA run into an existing project."""
 import json
 import os
@@ -54,7 +55,9 @@ def import_abaqus_sensitivity(*, odb_path, workspace, result_group, options, aba
         }]
         target = Path(workspace) / "l1" / "results" / result_group
         target.mkdir(parents=True, exist_ok=True)
+        write_analysis_log(f"ODB extraction finished elapsed_seconds={extracted - started:.3f}", "extract_complete")
         for field_index, field in enumerate(metadata["fields"]):
+            write_analysis_log(f"Packing field {field_index + 1}/{len(metadata['fields'])}: {field['name']}", "pack")
             output = target / f"sensitivity_{field_index:04d}.h5"
             with h5py.File(output, "w") as handle:
                 handle.attrs["components"] = json.dumps(field["components"])

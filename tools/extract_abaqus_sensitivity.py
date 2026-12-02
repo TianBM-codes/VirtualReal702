@@ -2,6 +2,8 @@
 import argparse
 import json
 import os
+import sys
+import time
 
 import numpy as np
 from abaqusConstants import NODAL
@@ -38,7 +40,13 @@ def nodal_arrays(field, instance_name):
 
 
 def extract(request, output_dir):
+    started = time.time()
+    def progress(message):
+        print("[elapsed={:.1f}s] {}".format(time.time() - started, message))
+        sys.stdout.flush()
+    progress("Opening ODB: " + request["odb_path"])
     odb = openOdb(request["odb_path"], readOnly=True)
+    progress("ODB opened")
     try:
         prefix = request["field_prefix"]
         step_name = request.get("step")
@@ -63,8 +71,11 @@ def extract(request, output_dir):
             raise ValueError("No sensitivity derivatives for " + prefix + " in " + step_name)
         response = request["response_field"]
         names = [response] + derivatives
+        progress("step={} frame={} fields={} instances={}".format(
+            step_name, index, len(names), len(request["instances"])))
         fields = []
         for field_index, name in enumerate(names):
+            progress("Extracting field {}/{}: {}".format(field_index + 1, len(names), name))
             field = frame.fieldOutputs[name]
             blocks = []
             for instance_index, instance in enumerate(request["instances"]):
@@ -72,6 +83,7 @@ def extract(request, output_dir):
                 if arrays is None:
                     continue
                 labels, data = arrays
+                progress("field={} instance={} nodes={}".format(name, instance, len(labels)))
                 stem = "{}_{}".format(field_index, instance_index)
                 np.save(os.path.join(output_dir, stem + "_labels.npy"), labels)
                 np.save(os.path.join(output_dir, stem + "_values.npy"), data)

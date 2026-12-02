@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from src.analysis_run_log import write_analysis_log
+
 import html
 import time
 from typing import Iterable, Optional
@@ -83,6 +85,8 @@ def write_console_event(project_id: int, title: object, lines: Optional[Iterable
 
 
 def safe_write_console_event(project_id: int, title: object, lines: Optional[Iterable[object]] = None) -> None:
+    lines = list(lines or [])
+    write_analysis_log("\n".join([str(title), *map(str, lines)]), "event")
     try:
         write_console_event(project_id, title, lines)
     except Exception:

@@ -1,3 +1,4 @@
+from src.analysis_run_log import analysis_logged
 import json
 import os
 import re
@@ -4212,6 +4213,7 @@ def _persist_final_iteration_modal_outputs(
     }
 
 
+@analysis_logged("bayesian")
 def run_bayesian_update_workflow(
         *,
         project_id: int,
@@ -4728,6 +4730,7 @@ def run_bayesian_update_workflow(
             shutil.rmtree(cleanup_root_dir, ignore_errors=True)
 
 
+@analysis_logged("bayesian")
 def run_modal_frequency_bayesian_update_workflow(
         *,
         project_id: int,
@@ -5074,6 +5077,7 @@ def run_modal_frequency_bayesian_update_workflow(
             shutil.rmtree(cleanup_root_dir, ignore_errors=True)
 
 
+@analysis_logged("bayesian")
 def run_sol200_modal_frequency_bayesian_update_workflow(
         *,
         project_id: int,
@@ -5758,6 +5762,7 @@ def run_sol200_modal_frequency_bayesian_update_workflow(
             shutil.rmtree(cleanup_root_dir, ignore_errors=True)
 
 
+@analysis_logged("bayesian")
 def run_bayesian_update_from_text(
         *,
         sensitivity_matrix_file: str,

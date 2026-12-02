@@ -193,6 +193,8 @@ def _ensure_job_logs_schema() -> None:
 def _log_job(odb_id: str, level: str, message: str,
              stage: str = None, percent: int = None) -> None:
     """Persist one log line to job_logs. Never raises - logging must not break the pipeline."""
+    from src.analysis_run_log import write_analysis_log
+    write_analysis_log(message, stage or level)
     try:
         with _connect() as conn:
             conn.execute(
