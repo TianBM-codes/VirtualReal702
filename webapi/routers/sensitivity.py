@@ -95,113 +95,27 @@ def _resolve_sensitivity_export_file(project_id: int, explicit_path: Optional[st
     )
 
 
+def _sensitivity_workflow_kwargs(body, *, require_input: bool) -> dict:
+    """Pass workflow fields through; resolve API file aliases in one place."""
+    kwargs = model_to_dict(body).copy()
+    kwargs.pop("async_submit", None)
+    file_name = kwargs.pop("input_inp_name", None)
+    resolve_input = _require_sensitivity_input_inp if require_input else _resolve_sensitivity_input_inp
+    kwargs["input_inp"] = resolve_input(body.project_id, body.input_inp, file_name)
+    kwargs["output_dir"] = _resolve_sensitivity_output_dir(body.project_id, body.output_dir)
+    return kwargs
+
+
 def _store_dsa_kwargs(body: SensitivityStoreDsaRequest) -> dict:
-    return {
-        "project_id": body.project_id,
-        "batch_no": body.batch_no,
-        "input_inp": _require_sensitivity_input_inp(body.project_id, body.input_inp, body.input_inp_name),
-        "output_dir": _resolve_sensitivity_output_dir(body.project_id, body.output_dir),
-        "odb_id": body.odb_id,
-        "base_url": body.base_url,
-        "workspace": body.workspace,
-        "odb_path": body.odb_path,
-        "step": body.step,
-        "instances": body.instances,
-        "field_prefix": body.field_prefix,
-        "response_component": body.response_component,
-        "position": body.position,
-        "aggregation": body.aggregation,
-        "frame": body.frame,
-        "response_elset": body.response_elset,
-        "response_nset": body.response_nset,
-        "response_frequency": body.response_frequency,
-        "node_vars": body.node_vars,
-        "element_vars": body.element_vars,
-        "abaqus": body.abaqus,
-        "python3": body.python3,
-        "keep_raw": body.keep_raw,
-        "timeout": body.timeout,
-        "job_name": body.job_name,
-        "cpus": body.cpus,
-        "interactive": body.interactive,
-        "run_solver": body.run_solver,
-        "timeout_sec": body.timeout_sec,
-        "extra_args": body.extra_args,
-        "write_cloud_result": body.write_cloud_result,
-        "cloud_result_group": body.cloud_result_group,
-        "cloud_step_name": body.cloud_step_name,
-        "cloud_field_name": body.cloud_field_name,
-    }
+    return _sensitivity_workflow_kwargs(body, require_input=True)
 
 
 def _run_and_store_kwargs(body: SensitivityRunAndStoreRequest) -> dict:
-    return {
-        "project_id": body.project_id,
-        "batch_no": body.batch_no,
-        "input_inp": _require_sensitivity_input_inp(body.project_id, body.input_inp, body.input_inp_name),
-        "output_dir": _resolve_sensitivity_output_dir(body.project_id, body.output_dir),
-        "step": body.step,
-        "instances": body.instances,
-        "field_prefix": body.field_prefix,
-        "response_component": body.response_component,
-        "position": body.position,
-        "aggregation": body.aggregation,
-        "frame": body.frame,
-        "abaqus": body.abaqus,
-        "python3": body.python3,
-        "base_url": body.base_url,
-        "keep_raw": body.keep_raw,
-        "timeout": body.timeout,
-        "job_name": body.job_name,
-        "cpus": body.cpus,
-        "interactive": body.interactive,
-        "timeout_sec": body.timeout_sec,
-        "extra_args": body.extra_args,
-        "cleanup_process_files": body.cleanup_process_files,
-        "parse_via_project_results": body.parse_via_project_results,
-        "project_result_group": body.project_result_group,
-        "project_result_display_name": body.project_result_display_name,
-        "project_result_wait_timeout_sec": body.project_result_wait_timeout_sec,
-        "project_result_poll_interval_sec": body.project_result_poll_interval_sec,
-        "write_cloud_result": body.write_cloud_result,
-        "cloud_result_group": body.cloud_result_group,
-        "cloud_step_name": body.cloud_step_name,
-        "cloud_field_name": body.cloud_field_name,
-        "merge_fields": body.merge_fields,
-        "merge_result_group": body.merge_result_group,
-    }
+    return _sensitivity_workflow_kwargs(body, require_input=True)
 
 
 def _generate_run_and_store_kwargs(body: SensitivityGenerateRunAndStoreRequest) -> dict:
-    return {
-        "project_id": body.project_id,
-        "batch_no": body.batch_no,
-        "input_inp": _resolve_sensitivity_input_inp(body.project_id, body.input_inp, body.input_inp_name),
-        "output_dir": _resolve_sensitivity_output_dir(body.project_id, body.output_dir),
-        "step": body.step,
-        "instances": list(body.instances or []),
-        "field_prefix": body.field_prefix,
-        "response_component": body.response_component,
-        "position": body.position,
-        "aggregation": body.aggregation,
-        "frame": body.frame,
-        "abaqus": body.abaqus,
-        "python3": body.python3,
-        "base_url": body.base_url,
-        "keep_raw": body.keep_raw,
-        "timeout": body.timeout,
-        "job_name": body.job_name,
-        "cpus": body.cpus,
-        "interactive": body.interactive,
-        "timeout_sec": body.timeout_sec,
-        "extra_args": body.extra_args,
-        "cleanup_process_files": body.cleanup_process_files,
-        "parse_via_project_results": body.parse_via_project_results,
-        "project_result_group": body.project_result_group,
-        "project_result_display_name": body.project_result_display_name,
-        "project_result_wait_timeout_sec": body.project_result_wait_timeout_sec,
-        "project_result_poll_interval_sec": body.project_result_poll_interval_sec,
-    }
+    return _sensitivity_workflow_kwargs(body, require_input=False)
 
 
 @router.post("/sensitivity/abaqus/calculate_and_store")
@@ -421,8 +335,6 @@ async def build_sensitivity_workspace(request: Request, body: SensitivityBuildWo
             project_id=body.project_id,
             odb_path=body.odb_path,
             workspace=body.workspace,
-            abaqus=body.abaqus,
-            python3=body.python3,
             keep_raw=body.keep_raw,
         )
         return success_response(data, "灵敏度工作区构建成功")
@@ -495,8 +407,6 @@ async def sensitivity_export_vtu(request: Request, body: SensitivityExportVtuReq
             position=body.position,
             aggregation=body.aggregation,
             frame=body.frame,
-            abaqus=body.abaqus,
-            python3=body.python3,
             keep_raw=body.keep_raw,
             timeout=body.timeout,
         )
@@ -531,8 +441,6 @@ async def sensitivity_export_dsa_vtu(request: Request, body: SensitivityExportDs
             position=body.position,
             aggregation=body.aggregation,
             frame=body.frame,
-            abaqus=body.abaqus,
-            python3=body.python3,
             keep_raw=body.keep_raw,
             timeout=body.timeout,
         )
@@ -566,8 +474,6 @@ async def sensitivity_export_adjoint_vtu(request: Request, body: SensitivityExpo
             position=body.position,
             aggregation=body.aggregation,
             frame=body.frame,
-            abaqus=body.abaqus,
-            python3=body.python3,
             keep_raw=body.keep_raw,
             timeout=body.timeout,
         )

@@ -4,6 +4,16 @@
 > 路由入口：`webapi/routers/sensitivity.py` → `POST /sensitivity/abaqus/run_and_store`
 > 兼容旧路径：`POST /sensitivity/run_and_store`
 
+## 维护约定（2026-12-06）
+
+- 系统配置统一读取程序根目录的 `service_config.json`，由 `config.py` 负责读取；L3 和后台 runner 共用这个读取入口。启动目录、`CONFIG_FILE` 和同名环境变量不再覆盖配置。配置文件错误时直接报告错误，不再悄悄使用另一份配置。
+- Abaqus 使用 `APP_ABAQUS_CMD`，Nastran 使用 `NASTRAN`，灵敏度转换脚本的 Python 使用 `APP_PYTHON_CMD`（空值表示服务当前的 Python）。这些路径由服务端配置，Web 请求不再定义 `abaqus`、`python3`、`nastran` 字段。旧请求中这些额外字段按请求模型默认规则忽略。修改配置后重启 Web 服务及独立 runner。
+- 三个灵敏度工作流共用 `_sensitivity_workflow_kwargs`：普通业务字段直接转发，只在这里处理 `input_inp_name`、输出目录及 `async_submit`。生成入口允许不传 INP，其他两个入口仍要求输入文件。
+- 模型修正的每次 Abaqus 迭代调用 `solver_service.run_abaqus_job`，复用输入检查、命令生成、求解前清理及进程执行；修正服务只负责后续结果解析和迭代处理。
+- 贝叶斯公式、散布校验、文本矩阵读取和 INP 参数回写统一在 `bayesian_math_service.py` 维护；`bayesian_service.py` 只导入并继续暴露原有函数名。保留主流程当前采用的残差公式 `(r_model - r_target) / abs(r_model)`，不再存在导入后又被同名函数覆盖的两套实现。
+- 参数曲线和响应曲线共用 `_get_stored_sensitivity_curves`，只在响应曲线中转置矩阵；表格直接按参数列读取，不再先构造整份转置矩阵。
+- 已保存的独立工具、历史实现和未调用文件均保留。内部函数的可选执行器参数仍保留供现有脚本调用，不作为 Web 请求参数。
+
 ---
 
 ## 一、三个公开入口函数

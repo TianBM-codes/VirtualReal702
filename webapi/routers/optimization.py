@@ -524,7 +524,6 @@ def _sol200_modal_bayesian_run_kwargs(body: Sol200ModalFrequencyBayesianModelUpd
         "max_freq_error_ratio": body.max_freq_error_ratio,
         "matching_method": body.matching_method,
         "settings": settings,
-        "nastran": body.nastran,
         "timeout_sec": body.timeout_sec,
         "extra_args": body.extra_args,
         "write_cloud_result": body.write_cloud_result,

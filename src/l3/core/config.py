@@ -1,35 +1,10 @@
-import json
 import os
 import sys
 
-# Priority: environment variable > config file > built-in default
-#
-# Config file location (checked in order):
-#   1. Path in CONFIG_FILE env var
-#   2. service_config.json in current working directory
-#   3. service_config.json two levels up from this file (repo root)
-#
-# Example service_config.json:
-# {
-#   "APP_DATA_ROOT": "model/",
-#   "APP_REGISTRY_DB_PATH": "model/registry.db"
-# }
+from config import _load_service_config
 
-
-def _load_config_file() -> dict:
-    candidates = [
-        os.getenv("CONFIG_FILE", ""),
-        os.path.join(os.getcwd(), "service_config.json"),
-        os.path.join(os.path.dirname(__file__), "..", "..", "..", "service_config.json"),
-    ]
-    for path in candidates:
-        if path and os.path.isfile(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-    return {}
+# Keep the historical name for callers; configuration has one shared reader.
+_load_config_file = _load_service_config
 
 
 # Repo root = three levels up from this file: core/ → l3/ → src/ → repo_root
@@ -39,9 +14,7 @@ _DEFAULT_REGISTRY_DB  = os.path.join(_REPO_ROOT, "model", "registry.db")
 
 
 def _get(cfg: dict, key: str, default: str) -> str:
-    """env var wins; then config file; then default."""
-    if key in os.environ:
-        return os.environ[key]
+    """Read service_config.json, falling back to the built-in default."""
     return str(cfg.get(key, default))
 
 

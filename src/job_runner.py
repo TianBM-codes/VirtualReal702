@@ -8,7 +8,8 @@ thread (APP_EMBEDDED_RUNNER=1), so you only need to start uvicorn.
 Use this script only if you want to run the runner as a separate process
 (e.g., on a different machine, or when APP_EMBEDDED_RUNNER=0):
 
-    APP_EMBEDDED_RUNNER=0 uvicorn src.l3.main:app ...
+    # Set APP_EMBEDDED_RUNNER to "0" in service_config.json first.
+    uvicorn src.l3.main:app ...
     python src/job_runner.py
 
 Shares only registry.db with the L3 web service.
@@ -55,29 +56,11 @@ INGEST_SCRIPT   = REPO_ROOT / "src" / "l2" / "ingest.py"
 
 # ── Config ─────────────────────────────────────────────────────────────────────
 
-def _load_service_config() -> dict:
-    """Read service_config.json from repo root (same logic as src/l3/core/config.py)."""
-    import json
-    candidates = [
-        os.getenv("CONFIG_FILE", ""),
-        os.path.join(os.getcwd(), "service_config.json"),
-        str(REPO_ROOT / "service_config.json"),
-    ]
-    for path in candidates:
-        if path and os.path.isfile(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-    return {}
+from config import _load_service_config, _cfg as _config_value
 
 
 def _cfg(cfg: dict, key: str, default: str) -> str:
-    """env var wins -> config file -> default."""
-    if key in os.environ:
-        return os.environ[key]
-    return str(cfg.get(key, default))
+    return str(_config_value(cfg, key, default))
 
 
 def _materialize_runner_source(source_path: str, workspace: str, source_file: str = None) -> str:

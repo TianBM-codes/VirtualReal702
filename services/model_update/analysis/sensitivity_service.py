@@ -5,7 +5,6 @@ import re
 import sqlite3
 import subprocess
 import shutil
-import sys
 import threading
 import time
 from collections import Counter
@@ -45,7 +44,7 @@ from .l3_local_bridge_service import (
     submit_project_result_group_and_wait as _submit_local_project_result_group_and_wait,
     write_external_field_local,
 )
-from .model_update_meta_service import resolve_abaqus_command
+from .model_update_meta_service import resolve_abaqus_command, resolve_python_command
 from .project_path_service import resolve_project_cal_subdir, resolve_project_workspace
 from .project_source_service import resolve_project_source_inp_path
 from .project_status_service import update_work_condition_project_status
@@ -407,7 +406,7 @@ def build_workspace_from_odb(
         shutil.rmtree(workspace_abs, ignore_errors=True)
     os.makedirs(os.path.dirname(workspace_abs) or workspace_abs, exist_ok=True)
     cmd = [
-        python3 or sys.executable,
+        python3 or resolve_python_command(),
         os.path.join(_repo_root(), "tools", "run_l1.py"),
         "--odb",
         odb_abs,
@@ -3369,23 +3368,13 @@ def get_stored_sensitivity_table_points(*, project_id: int, batch_no: Optional[s
     parameter_names = list(payload.get("col_names") or [])
     matrix = [list(row) for row in (payload.get("matrix") or [])]
 
-    transpose_matrix: List[List[Optional[float]]] = []
-    for col_index in range(len(parameter_names)):
-        transpose_row = []
-        for row_index in range(len(response_names)):
-            current_row = matrix[row_index] if row_index < len(matrix) else []
-            transpose_row.append(current_row[col_index] if col_index < len(current_row) else None)
-        transpose_matrix.append(transpose_row)
-
     points = []
-    for row_index, _parameter_name in enumerate(parameter_names):
-        current_row = transpose_matrix[row_index] if row_index < len(transpose_matrix) else []
-        columns_value = {}
-        for col_index, col_name in enumerate(response_names):
-            value = current_row[col_index] if col_index < len(current_row) else None
-            columns_value[col_name] = value
-
-        points.append(columns_value)
+    for col_index in range(len(parameter_names)):
+        values = {}
+        for row_index, response_name in enumerate(response_names):
+            row = matrix[row_index] if row_index < len(matrix) else []
+            values[response_name] = row[col_index] if col_index < len(row) else None
+        points.append(values)
 
     return {
         "analysis_run_id": payload.get("analysis_run_id"),
@@ -3499,32 +3488,37 @@ def _build_empty_stored_sensitivity_curve_payload(
     }
 
 
-def get_stored_sensitivity_parameter_curves(*, project_id: int, batch_no: Optional[str] = None) -> dict:
+def _get_stored_sensitivity_curves(*, project_id: int, batch_no: Optional[str], curve_type: str) -> dict:
     try:
         payload = _load_stored_sensitivity_run(project_id=project_id, batch_no=batch_no)
     except NotFoundError:
         return _build_empty_stored_sensitivity_curve_payload(
-            project_id=project_id,
-            batch_no=batch_no,
-            curve_type="parameter",
+            project_id=project_id, batch_no=batch_no, curve_type=curve_type,
         )
     response_names = [_normalize_response_display_name(item) for item in (payload.get("row_names") or [])]
     parameter_names = [str(item) for item in (payload.get("col_names") or [])]
     matrix = [list(row) for row in (payload.get("matrix") or [])]
 
-    curves = _build_curve_series(
-        labels=response_names,
-        xaxis=parameter_names,
-        matrix=matrix,
-    )
-
+    labels, xaxis = response_names, parameter_names
+    if curve_type == "response":
+        # Pad missing values while transposing; incomplete stored matrices are valid.
+        transposed = []
+        for col_index in range(len(parameter_names)):
+            column = []
+            for row_index in range(len(response_names)):
+                row = matrix[row_index] if row_index < len(matrix) else []
+                column.append(row[col_index] if col_index < len(row) else None)
+            transposed.append(column)
+        matrix = transposed
+        labels, xaxis = parameter_names, response_names
+    curves = _build_curve_series(labels=labels, xaxis=xaxis, matrix=matrix)
     return {
         "analysis_run_id": payload.get("analysis_run_id"),
         "project_id": payload.get("project_id"),
         "batch_no": payload.get("batch_no"),
         "case_name": payload.get("case_name"),
         "created_at": payload.get("created_at"),
-        "curve_type": "parameter",
+        "curve_type": curve_type,
         "data": curves,
         "summary": {
             "response_count": len(response_names),
@@ -3532,49 +3526,14 @@ def get_stored_sensitivity_parameter_curves(*, project_id: int, batch_no: Option
             "curve_count": len(curves),
         },
     }
+
+
+def get_stored_sensitivity_parameter_curves(*, project_id: int, batch_no: Optional[str] = None) -> dict:
+    return _get_stored_sensitivity_curves(project_id=project_id, batch_no=batch_no, curve_type="parameter")
 
 
 def get_stored_sensitivity_response_curves(*, project_id: int, batch_no: Optional[str] = None) -> dict:
-    try:
-        payload = _load_stored_sensitivity_run(project_id=project_id, batch_no=batch_no)
-    except NotFoundError:
-        return _build_empty_stored_sensitivity_curve_payload(
-            project_id=project_id,
-            batch_no=batch_no,
-            curve_type="response",
-        )
-    response_names = [_normalize_response_display_name(item) for item in (payload.get("row_names") or [])]
-    parameter_names = [str(item) for item in (payload.get("col_names") or [])]
-    matrix = [list(row) for row in (payload.get("matrix") or [])]
-
-    transpose_matrix: List[List[Optional[float]]] = []
-    for col_index in range(len(parameter_names)):
-        transpose_row = []
-        for row_index in range(len(response_names)):
-            current_row = matrix[row_index] if row_index < len(matrix) else []
-            transpose_row.append(current_row[col_index] if col_index < len(current_row) else None)
-        transpose_matrix.append(transpose_row)
-
-    curves = _build_curve_series(
-        labels=parameter_names,
-        xaxis=response_names,
-        matrix=transpose_matrix,
-    )
-
-    return {
-        "analysis_run_id": payload.get("analysis_run_id"),
-        "project_id": payload.get("project_id"),
-        "batch_no": payload.get("batch_no"),
-        "case_name": payload.get("case_name"),
-        "created_at": payload.get("created_at"),
-        "curve_type": "response",
-        "data": curves,
-        "summary": {
-            "response_count": len(response_names),
-            "parameter_count": len(parameter_names),
-            "curve_count": len(curves),
-        },
-    }
+    return _get_stored_sensitivity_curves(project_id=project_id, batch_no=batch_no, curve_type="response")
 
 
 def _resolve_inp_path_from_project(project_id: int) -> str:
