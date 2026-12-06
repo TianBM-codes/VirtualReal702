@@ -38,6 +38,8 @@ REPO_ROOT     = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.analysis_run_log import analysis_logged, analysis_timed
+
 from src.l3.services.readiness_service import prepare_registered as _prepare_registered
 from src.utils.file_fetch import (
     materialize_source_file,
@@ -362,6 +364,7 @@ def _heartbeat_loop() -> None:
 
 # ── Subprocess helper ─────────────────────────────────────────────────────────
 
+@analysis_timed
 def _run_streaming(cmd: list, odb_id: str, label: str, cwd: str = None) -> tuple:
     """Run a subprocess, printing each output line as it arrives. Returns (returncode, stderr_tail)."""
     try:
@@ -705,6 +708,7 @@ def _claim_l2_pending_project() -> tuple:
         return row["project_id"], ws
 
 
+@analysis_logged("model_preprocess", workspace_arg="workspace")
 def _run_l2_rerun(project_id: str, workspace: str) -> None:
     """Run ingest.py for an L2 rerun request. Updates project geom_status when done."""
     logger.info("[%s] L2 rerun: ingest.py", project_id)
@@ -1505,6 +1509,7 @@ def _run_sipesc_unv_project(project_id: str, unv_path: str, workspace: str) -> b
     return True
 
 
+@analysis_logged("model_parse", workspace_arg="workspace")
 def _run_project(project_id: str, source_path: str, source_type: str, workspace: str) -> bool:
     if source_type == "odb":
         return _run_odb_project(project_id, source_path, workspace)
@@ -1752,6 +1757,7 @@ def _run_op2_result_group(project_id: str, result_group: str,
     return True
 
 
+@analysis_logged("result_parse", workspace_arg="workspace")
 def _run_result_group(project_id: str, result_group: str,
                       source_path: str, parse_options_json: str,
                       workspace: str) -> bool:
@@ -1944,6 +1950,7 @@ def _run_result_group(project_id: str, result_group: str,
 
 # ── Main job runner ───────────────────────────────────────────────────────────
 
+@analysis_logged("model_parse", workspace_arg="workspace")
 def _run_job(odb_id: str, odb_path: str, workspace: str) -> None:
     _current_odb_id[0] = odb_id
     try:

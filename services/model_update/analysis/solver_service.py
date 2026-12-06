@@ -1,4 +1,4 @@
-from src.analysis_run_log import analysis_log_directory, write_analysis_log
+from src.analysis_run_log import analysis_logged, analysis_timed, analysis_log_directory, write_analysis_log
 from uuid import uuid4
 import os
 import re
@@ -566,6 +566,7 @@ def _cleanup_stale_abaqus_job_files(workdir: Path, job_name: str) -> List[str]:
     return delete_abaqus_process_files(workdir, job_name)
 
 
+@analysis_timed
 def _run_local_solver(
     command: List[str],
     workdir: Path,
@@ -867,6 +868,7 @@ def generate_nastran_sol200_job(
     return result
 
 
+@analysis_logged("solver")
 def run_nastran_sol200_job(
     input_bdf: str,
     output_bdf: Optional[str] = None,
@@ -935,6 +937,7 @@ def run_nastran_sol200_job(
     return payload
 
 
+@analysis_logged("solver")
 def run_abaqus_sensitivity_job(
     input_inp: str,
     output_dir: Optional[str] = None,
@@ -1013,6 +1016,7 @@ def run_abaqus_sensitivity_job(
     return payload
 
 
+@analysis_logged("solver")
 def run_abaqus_job(
     input_inp: str,
     output_dir: Optional[str] = None,
@@ -1073,6 +1077,7 @@ def run_abaqus_job(
     return payload
 
 
+@analysis_logged("solver")
 def run_abaqus_adjoint_job(
     input_inp: str,
     output_inp: Optional[str] = None,
@@ -1134,6 +1139,7 @@ def run_abaqus_adjoint_job(
     return payload
 
 
+@analysis_logged("solver")
 def run_nastran_sol103_job(
     input_bdf: str,
     output_bdf: Optional[str] = None,
@@ -1188,6 +1194,7 @@ def run_nastran_sol103_job(
     return payload
 
 
+@analysis_logged("solver")
 def run_nastran_sol103_and_store_modal_results(
     *,
     project_id: int,
@@ -1263,6 +1270,7 @@ def run_nastran_sol103_and_store_modal_results(
     }
 
 
+@analysis_logged("solver")
 def run_solver_and_parse_project_result(
     *,
     project_id: int,

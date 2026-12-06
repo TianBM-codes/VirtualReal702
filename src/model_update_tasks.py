@@ -200,10 +200,16 @@ def run_one(db_path, execute=None, *, heartbeat_seconds=30):
             except Exception:
                 logger.exception("Model-update import heartbeat failed")
 
+    from src.analysis_run_log import analysis_logged
+
+    @analysis_logged("model_update_import", workspace_arg="workspace")
+    def execute_import(*, project_id, workspace):
+        return (execute or _execute_import)(task, progress)
+
     monitor = threading.Thread(target=heartbeat, daemon=True, name="mu-import-heartbeat")
     monitor.start()
     try:
-        (execute or _execute_import)(task, progress)
+        execute_import(project_id=task["project_id"], workspace=task["workspace"])
     except Exception as exc:
         done.set(); monitor.join(timeout=1)
         with _connect(db_path) as conn:

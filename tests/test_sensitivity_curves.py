@@ -218,3 +218,18 @@ def test_get_stored_sensitivity_response_curves_returns_empty_when_not_found(mon
     assert result["curve_type"] == "response"
     assert result["data"] == []
     assert result["summary"] == {"response_count": 0, "parameter_count": 0, "curve_count": 0}
+
+
+def test_stored_curves_and_table_preserve_missing_matrix_values(monkeypatch):
+    monkeypatch.setattr(sensitivity_service, "_load_stored_sensitivity_run", lambda **kwargs: {
+        "project_id": 1, "row_names": ["R1", "R2", "R3"],
+        "col_names": ["P1", "P2"], "matrix": [[1.0, 2.0], [3.0]],
+    })
+    table = sensitivity_service.get_stored_sensitivity_table_points(project_id=1)
+    curves = sensitivity_service.get_stored_sensitivity_response_curves(project_id=1)
+    assert table["data"] == [
+        {"R1": 1.0, "R2": 3.0, "R3": None},
+        {"R1": 2.0, "R2": None, "R3": None},
+    ]
+    assert curves["data"][0]["data"] == [["R1", 1.0], ["R2", 3.0], ["R3", None]]
+    assert curves["data"][1]["data"] == [["R1", 2.0], ["R2", None], ["R3", None]]

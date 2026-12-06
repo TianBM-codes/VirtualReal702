@@ -1,4 +1,4 @@
-from src.analysis_run_log import analysis_logged
+from src.analysis_run_log import analysis_logged, analysis_timed
 import json
 import os
 import re
@@ -287,6 +287,7 @@ def _infer_temp_quantity_code_from_target(target_row: dict) -> str:
     return "DSA"
 
 
+@analysis_timed
 def _rebuild_selected_parameters_from_inp(*, project_id: int, inp_path: str) -> dict:
     # Temporary compatibility path for /sensitivity/run_and_store:
     # derive optimization-parameter rows from the current INP in memory so
@@ -384,6 +385,7 @@ def _rebuild_selected_parameters_from_inp(*, project_id: int, inp_path: str) -> 
     }
 
 
+@analysis_logged("model_parse")
 def build_workspace_from_odb(
         project_id: Optional[int],
         odb_path: str,
@@ -497,6 +499,7 @@ def get_sensitivity_overview(workspace: str) -> dict:
         conn.close()
 
 
+@analysis_timed
 def build_sensitivity_table(
         workspace: str,
         step: Optional[str],
@@ -837,6 +840,7 @@ def _meta_float(row: dict, *keys: str) -> Optional[float]:
     return None
 
 
+@analysis_timed
 def _load_dsa_normalized_sensitivity_matrix(**kwargs) -> dict:
     from .bayesian_service import build_dsa_normalized_sensitivity_matrix
 
@@ -1661,6 +1665,7 @@ def _build_dsa_elastic_materials(main_lines: List[str], tasks: List[dict]) -> Li
     return output
 
 
+@analysis_timed
 def generate_project_dsa_inp_from_db(
         *,
         project_id: int,
@@ -2364,6 +2369,7 @@ def _build_sensitivity_cloud_request(
     return request_body, metadata
 
 
+@analysis_timed
 def _write_sensitivity_cloud_result(
         *,
         odb_id: str,
@@ -2517,6 +2523,7 @@ def _upsert_analysis_run(
     return int(cursor.lastrowid)
 
 
+@analysis_timed
 def _persist_sensitivity_matrix(
         *,
         project_id: int,
@@ -5812,6 +5819,7 @@ def export_odb_sensitivity_vtu(
     )
 
 
+@analysis_timed
 def merge_dsa_sensitivity_fields(
         *,
         project_id: int,

@@ -1,4 +1,4 @@
-from src.analysis_run_log import analysis_logged
+from src.analysis_run_log import analysis_logged, analysis_timed
 import json
 import os
 import re
@@ -1099,6 +1099,7 @@ def _history_html_content(
 """
 
 
+@analysis_timed
 def _save_bayesian_history_artifacts(
         *,
         root_dir: Path,
@@ -1306,6 +1307,7 @@ def _save_bayesian_history_artifacts(
     }
 
 
+@analysis_timed
 def _persist_bayesian_tracking_results(*, project_id: int, batch_no: int, iteration_results: Sequence[dict]) -> None:
     resolved_batch_no = _normalize_batch_no(batch_no)
     rows = list(iteration_results or [])
@@ -2048,6 +2050,7 @@ def _write_bayesian_cloud_result(
     return result
 
 
+@analysis_timed
 def build_dsa_normalized_sensitivity_matrix(
         *,
         project_id: int,
@@ -2693,6 +2696,7 @@ def _publish_static_iteration_results(*, project_id: int, batch_no: int, iterati
             "sensitivity_groups": merged, "workspace": source["workspace"]}
 
 
+@analysis_timed
 def _run_iteration_solver(
         *,
         inp_path: Path,

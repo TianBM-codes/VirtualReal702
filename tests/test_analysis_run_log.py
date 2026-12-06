@@ -57,3 +57,174 @@ def test_concurrent_runs_do_not_mix_output(tmp_path):
     texts = [Path(result['analysis_log_path']).read_text() for result in results]
     assert 'only_first' in texts[0] and 'only_second' not in texts[0]
     assert 'only_second' in texts[1] and 'only_first' not in texts[1]
+
+
+def _stage_records(path, status='stage_complete'):
+    import json
+
+    records = []
+    for line in Path(path).read_text(encoding='utf-8').splitlines():
+        marker = f'[{status}] '
+        if marker in line:
+            records.append(json.loads(line.split(marker, 1)[1]))
+    return records
+
+
+def test_nested_stages_record_duration_and_parent(tmp_path, monkeypatch):
+    from itertools import count
+    from src import analysis_run_log as logs
+
+    ticks = count()
+    monkeypatch.setattr(logs.time, 'perf_counter', lambda: float(next(ticks)))
+
+    @logs.analysis_timed
+    def extract(*, iteration):
+        write_analysis_log('extracting results')
+
+    @analysis_logged('sensitivity')
+    def run(*, output_dir):
+        extract(iteration=2)
+        return {}
+
+    result = run(output_dir=tmp_path)
+    records = {r['operation']: r for r in _stage_records(result['analysis_log_path'])}
+    child, parent = records['extract'], records['run']
+    assert child['parent_stage_id'] == parent['stage_id']
+    assert parent['parent_stage_id'] is None
+    assert child['iteration'] == 2
+    assert child['elapsed_seconds'] > 0
+    assert parent['elapsed_seconds'] >= child['elapsed_seconds']
+    assert child['started_at'] and child['finished_at']
+
+
+def test_project_log_uses_real_workspace_instead_of_output_dir(monkeypatch, tmp_path):
+    from services.model_update.analysis import project_path_service
+
+    workspace = tmp_path / 'real-project'
+    external_output = tmp_path / 'separate-output'
+    monkeypatch.setattr(project_path_service, 'resolve_project_workspace', lambda pid: str(workspace))
+
+    @analysis_logged('sensitivity')
+    def run(*, project_id, output_dir):
+        return {}
+
+    result = run(project_id=42, output_dir=external_output)
+    assert Path(result['analysis_log_path']).is_relative_to(workspace / 'logs' / 'sensitivity')
+    assert not external_output.exists()
+
+
+def test_failed_stage_keeps_elapsed_time_and_resets_context(tmp_path):
+    from src import analysis_run_log as logs
+
+    @analysis_logged('sensitivity')
+    def run(*, output_dir):
+        raise ValueError('bad model')
+
+    with pytest.raises(ValueError, match='bad model'):
+        run(output_dir=tmp_path)
+    path = next(tmp_path.glob('logs/*/analysis.log'))
+    failed = _stage_records(path, 'stage_failed')[0]
+    assert failed['elapsed_seconds'] >= 0
+    assert failed['exception_type'] == 'ValueError'
+    assert failed['error'] == 'bad model'
+    assert logs.analysis_log_directory() is None
+    assert logs._stage.get() is None
+
+
+def test_runner_saves_parse_and_subprocess_timings_in_workspace(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from src import job_runner
+
+    monkeypatch.setattr(job_runner, '_log_job', lambda *a, **k: None)
+    monkeypatch.setattr(job_runner.subprocess, 'Popen', lambda *a, **k: SimpleNamespace(
+        stdout=iter(['parse completed\n']), wait=lambda: None, returncode=0,
+    ))
+
+    def parse(project_id, source_path, workspace):
+        rc, _ = job_runner._run_streaming(['fake-parser', source_path], project_id, 'inp_pack')
+        return rc == 0
+
+    monkeypatch.setattr(job_runner, '_run_geom_project', parse)
+    assert job_runner._run_project('42', 'model.inp', 'inp', str(tmp_path)) is True
+    path = next(tmp_path.glob('logs/model_parse/*/analysis.log'))
+    records = _stage_records(path)
+    command = next(r for r in records if r['operation'] == '_run_streaming')
+    assert command['label'] == 'inp_pack'
+    assert command['returncode'] == 0
+    assert command['cmd'] == ['fake-parser', 'model.inp']
+    assert command['elapsed_seconds'] >= 0
+
+
+@pytest.mark.parametrize('returncode', [0, 3])
+def test_solver_keeps_stdout_stderr_and_timing(tmp_path, returncode):
+    import sys
+    from services.model_update.analysis.solver_service import _run_local_solver
+
+    @analysis_logged('solver')
+    def solve(*, output_dir):
+        return _run_local_solver(
+            command=[sys.executable, '-c', f'import sys; print("solver output"); sys.exit({returncode})'],
+            workdir=output_dir, artifact_stem='model', artifact_suffixes=('.odb',),
+        )
+
+    result = solve(output_dir=tmp_path)
+    assert result['returncode'] == returncode
+    assert Path(result['stdout_log_path']).parent == Path(result['analysis_log_path']).parent
+    assert 'solver output' in Path(result['stdout_log_path']).read_text()
+    status = 'stage_failed' if returncode else 'stage_complete'
+    records = _stage_records(result['analysis_log_path'], status)
+    assert any(r['operation'] == '_run_local_solver' and r['elapsed_seconds'] >= 0 for r in records)
+
+
+def test_false_result_is_logged_as_failure(tmp_path):
+    @analysis_logged('model_parse', workspace_arg='workspace')
+    def parse(*, workspace):
+        return False
+
+    assert parse(workspace=tmp_path) is False
+    path = next(tmp_path.glob('logs/model_parse/*/analysis.log'))
+    assert len(_stage_records(path, 'stage_failed')) == 1
+    assert '[complete]' not in path.read_text()
+
+
+def test_caught_exception_traceback_is_preserved(tmp_path):
+    import logging
+
+    @analysis_logged('model_parse')
+    def parse(*, output_dir):
+        try:
+            raise RuntimeError('parser failed internally')
+        except RuntimeError:
+            logging.getLogger(__name__).exception('Parsing failed')
+        return False
+
+    parse(output_dir=tmp_path)
+    text = next(tmp_path.glob('logs/*/analysis.log')).read_text()
+    assert 'Traceback' in text and 'parser failed internally' in text
+
+
+def test_solver_timeout_records_elapsed_time_and_output_paths(monkeypatch, tmp_path):
+    import subprocess
+    from services.model_update.analysis import solver_service
+
+    def timeout(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, 1)
+
+    monkeypatch.setattr(solver_service.subprocess, 'run', timeout)
+
+    @analysis_logged('solver')
+    def solve(*, output_dir):
+        return solver_service._run_local_solver(
+            command=['test-solver'], workdir=output_dir,
+            artifact_stem='model', artifact_suffixes=('.odb',), timeout_sec=1,
+        )
+
+    with pytest.raises(solver_service.ValidationError, match='超时'):
+        solve(output_dir=tmp_path)
+    path = next(tmp_path.glob('logs/*/analysis.log'))
+    records = _stage_records(path, 'stage_failed')
+    record = next(r for r in records if r['operation'] == '_run_local_solver')
+    assert record['elapsed_seconds'] >= 0
+    assert record['exception_type'] == 'ValidationError'
+    text = path.read_text()
+    assert 'stdout_log' in text and 'stderr_log' in text
