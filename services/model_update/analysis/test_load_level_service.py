@@ -68,7 +68,7 @@ def prepare_import(local_path, source, axis_label=None, unit=None, ignore_last_r
                 "ignore_last_reading": ignore_last_reading})
         if ignore_last_reading:
             ignored[name] = raw[-1]
-        rows.extend((name, index, Decimal(str(levels[index])), value, unit)
+        rows.extend((name, index, Decimal(str(levels[index])), value, unit, parsed.gauge_type[name])
                     for index, value in enumerate(values))
     metadata = {"source_url_or_path": source, "local_path": str(local_path),
                 "sha256": hashlib.sha256(Path(local_path).read_bytes()).hexdigest(),
@@ -101,8 +101,8 @@ def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ig
         cursor.fetchall()
         cursor.execute("DELETE FROM t_mt_py_test_load_level_data WHERE project_id=%s", (project_id,))
         cursor.executemany("""INSERT INTO t_mt_py_test_load_level_data
-            (project_id,sensor,sample_index,load_level,reading_value,unit,remark)
-            VALUES (%s,%s,%s,%s,%s,%s,'TXT import')""", [(project_id, *row) for row in rows])
+            (project_id,sensor,sample_index,load_level,reading_value,unit,remark,sensor_type)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,'TXT import')""", [(project_id, *row) for row in rows])
         upsert_project_config(project_id, extra_json={"test_load_level_import": metadata}, cursor=cursor)
         connection.commit()
     except Exception:

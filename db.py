@@ -17,6 +17,7 @@ CREATE_TEST_LOAD_LEVEL_DATA_TABLE_SQL = """
         work_condition_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '工况ID，空字符串兼容历史数据',
         measurement_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '测量ID，空字符串兼容历史数据',
         sensor VARCHAR(100) NOT NULL COMMENT '传感器名称',
+        sensor_type VARCHAR(255) NOT NULL COMMENT '传感器类型',
         load_level DECIMAL(20,8) NOT NULL COMMENT '加载级，曲线横坐标',
         sample_index INT NULL COMMENT 'TXT原始记录序号，从0开始',
         legacy_load_level DECIMAL(20,8) GENERATED ALWAYS AS
