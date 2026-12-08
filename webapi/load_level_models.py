@@ -66,14 +66,10 @@ class SimrightLoadLevelComparisonRequest(BaseModel):
     project_id: int = Field(gt=0, le=9223372036854775807)
     work_condition_id: Optional[str] = Field(default=None, strict=True, max_length=100)
     measurement_id: Optional[str] = Field(default=None, strict=True, max_length=100)
-    example_mode: bool = True
-    simright_base_url: Optional[HttpUrl] = None
-    profile: Literal["markdown", "excel"] = "markdown"
     axis_label: Optional[str] = None
     sensors: Optional[List[SimrightSensorName]] = None
     steps: Optional[List[Union[int, str, None]]] = None
     shell_layer: str = "bottom"
-    import_sha256: Optional[str] = None
 
     @model_validator(mode="after")
     def validate_mapping(self):

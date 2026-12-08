@@ -152,7 +152,7 @@ def _example_result(project_id, sensors, steps, axis_label):
     step_row = next(row for row in payload["table"] if row["key"] == "simright_step")
     count = len(payload["record_indices"])
     selected = _selected_steps(steps, count, step_row["selectOptions"])
-    step_row["value"] = [0,1,2,3]
+    step_row["value"] = [0, 1, 2, 3]
     rows = {row["key"]: row for row in payload["table"]}
     names = [sensor["name"] for sensor in sensors]
     curves = []
@@ -181,7 +181,10 @@ def get_result_path(work_condition_id):
         conn.close()
     except Exception as e:
         print(e)
-    return str(path[0])+"-0"
+    # return str(path[0])+"-0"
+    if path is None:
+        print("FUCK 数巧")
+    return ""
 
 
 def check_wheather_sensor_paired(sensor_id, work_condition_id):
@@ -196,12 +199,12 @@ def check_wheather_sensor_paired(sensor_id, work_condition_id):
     except Exception as e:
         print(e)
 
-    return res==None
+    return res == None
 
 
 def get_node_id_by_sensor_name(sensor_id, work_condition_id):
     # sensor_id = 78888888888
-    sql = f"SELECT measuring_point_name, node FROM `db_test_simu_real_test`.`t_measuring_point_info` where test_work_condition_id={work_condition_id} and is_from_test_data ='0' and measuring_point_name = (SELECT measuring_point_name FROM `db_test_simu_real_test`.`t_measuring_point_info` where id={sensor_id});"
+    sql = f"SELECT measuring_point_name, node FROM `t_measuring_point_info` where test_work_condition_id={work_condition_id} and is_from_test_data ='0' and measuring_point_name = (SELECT measuring_point_name FROM `t_measuring_point_info` where id={sensor_id});"
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -220,28 +223,42 @@ def get_node_id_by_sensor_name(sensor_id, work_condition_id):
     return sensor_name, pair_node
 
 
-def get_load_cases(res_path):
-    url = "http://192.168.1.7:5000/sq/applications/3dlite/api/v1/query"
-    payload = {
-        "name": "loadcases",
-        "args": {
-            "filename": res_path
+def get_load_cases(res_path, use_simright=False):
+    if use_simright:
+        url = "http://192.168.1.7:5000/sq/applications/3dlite/api/v1/query"
+        payload = {
+            "name": "loadcases",
+            "args": {
+                "filename": res_path
+            }
         }
-    }
-    try:
-        res = requests.post(url, json=payload, timeout=100)
-        res.raise_for_status()
-        result = res.json()
-        # print(len(result['data'][0]['data']))
-        load_cases = result['data']['value']
-        print(f"loadcase count:{len(load_cases)}")
-        odb_load_cases = []
-        for load_case in load_cases:
-            print(f"    load_case:{load_case['name']}")
-            odb_load_cases.append(load_case['name'])
-    except requests.exceptions.RequestException as err:
-        print(f"loadcases exception:{err}")
-    return odb_load_cases
+        try:
+            res = requests.post(url, json=payload, timeout=100)
+            res.raise_for_status()
+            result = res.json()
+            # print(len(result['data'][0]['data']))
+            load_cases = result['data']['value']
+            print(f"loadcase count:{len(load_cases)}")
+            odb_load_cases = []
+            for load_case in load_cases:
+                print(f"    load_case:{load_case['name']}")
+                odb_load_cases.append(load_case['name'])
+        except requests.exceptions.RequestException as err:
+            print(f"loadcases exception:{err}")
+        return odb_load_cases
+    else:
+        sql = f"SELECT load_case_name FROM `t_simulation_load_case` where simulation_file_id={res_path} order by id asc;"
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            cursor.execute(sql)
+            res = cursor.fetchall()
+            cursor.close()
+            conn.close()
+        except Exception as e:
+            print(e)
+        odb_load_cases = [row[0] for row in res]
+        return odb_load_cases
 
 
 def get_second_pk_stress_projection(sensor_id, node_id, res_path, load_case_name, measure_id, selected_steps, sensor_name, work_condition_id):
@@ -299,9 +316,9 @@ def get_second_pk_stress_projection(sensor_id, node_id, res_path, load_case_name
 
     pks = []
     for ii in range(len(load_case_name)):
-        pks.append(np.zeros((3,3), dtype=float))
+        pks.append(np.zeros((3, 3), dtype=float))
 
-    stress = {"S.EL.11":{}, "S.EL.12":{}, "S.EL.13":{}, "S.EL.22":{}, "S.EL.23":{}, "S.EL.33":{}}
+    stress = {"S.EL.11": {}, "S.EL.12": {}, "S.EL.13": {}, "S.EL.22": {}, "S.EL.23": {}, "S.EL.33": {}}
 
     for iter_idx_load_case in range(len(load_case_name)):
         for iter_var_idx in range(len(var_list)):
@@ -319,15 +336,15 @@ def get_second_pk_stress_projection(sensor_id, node_id, res_path, load_case_name
 
     # step 3: 将应力结果分配给各个 pk 应力
     for idx in range(len(load_case_name)):
-        pks[idx][0,0] = stress["S.EL.11"][idx]
-        pks[idx][0,1] = stress["S.EL.12"][idx]
-        pks[idx][0,2] = stress["S.EL.13"][idx]
-        pks[idx][1,0] = stress["S.EL.12"][idx]
-        pks[idx][1,1] = stress["S.EL.22"][idx]
-        pks[idx][1,2] = stress["S.EL.23"][idx]
-        pks[idx][2,0] = stress["S.EL.13"][idx]
-        pks[idx][2,1] = stress["S.EL.23"][idx]
-        pks[idx][2,2] = stress["S.EL.33"][idx]
+        pks[idx][0, 0] = stress["S.EL.11"][idx]
+        pks[idx][0, 1] = stress["S.EL.12"][idx]
+        pks[idx][0, 2] = stress["S.EL.13"][idx]
+        pks[idx][1, 0] = stress["S.EL.12"][idx]
+        pks[idx][1, 1] = stress["S.EL.22"][idx]
+        pks[idx][1, 2] = stress["S.EL.23"][idx]
+        pks[idx][2, 0] = stress["S.EL.13"][idx]
+        pks[idx][2, 1] = stress["S.EL.23"][idx]
+        pks[idx][2, 2] = stress["S.EL.33"][idx]
 
     print(f"pks: \n{pks}")
 
@@ -352,7 +369,7 @@ def get_second_pk_stress_projection(sensor_id, node_id, res_path, load_case_name
     # step 5: 投影到制定方向
     for idx in range(len(pks)):
         iter_pk = pks[idx]
-        cal_val = sensor_vector@iter_pk@sensor_vector.T
+        cal_val = sensor_vector @ iter_pk @ sensor_vector.T
         step_result_map[load_case_name[idx]] = cal_val
         # print(f"calculate value:{cal_val}")
         # save result
@@ -375,7 +392,7 @@ def save_calculate_result_to_db(result, sensor_id):
     res_map = json.dumps(result)
     try:
         sql = f"UPDATE t_measuring_point_info SET extra_json = %s WHERE id=%s;"
-        cursor.execute(sql,(res_map, sensor_id))
+        cursor.execute(sql, (res_map, sensor_id))
         connection.commit()
     except Exception:
         connection.rollback()
@@ -386,7 +403,7 @@ def save_calculate_result_to_db(result, sensor_id):
 
 
 def get_test_curve(sensor_id, measure_id, sensor_name):
-    sql = f"SELECT measuring_point_name FROM `db_test_simu_real_test`.`t_measuring_point_info` where id={sensor_id};"
+    sql = f"SELECT measuring_point_name FROM `t_measuring_point_info` where id={sensor_id};"
     print(sql)
     try:
         conn = get_connection()
@@ -400,7 +417,7 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
 
     # print(f"sensor_name:{sensor_name}")
     wrapper_sensor_name = '"' + str(sensor_name) + '"'
-    sql = f"SELECT load_level, reading_value FROM `db_test_simu_real_test`.`t_py_test_load_level_data` where project_id={measure_id} and sensor={wrapper_sensor_name};"
+    sql = f"SELECT load_level, reading_value FROM t_py_test_load_level_data where project_id={measure_id} and sensor={wrapper_sensor_name};"
     print(sql)
     try:
         conn = get_connection()
@@ -415,19 +432,19 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
     # print(lines)
 
     res = {}
-    step = lines[:,0].tolist()
-    sensor_value = lines[:,1].tolist()
+    step = lines[:, 0].tolist()
+    sensor_value = lines[:, 1].tolist()
     res['curves'] = []
     xaxis = [str(ii) for ii in step]
     points = [[xaxis[ii], sensor_value[ii]] for ii in range(len(xaxis))]
-    res['curves'].append({"label":sensor_name,"xaxis":xaxis,"data":points})
+    res['curves'].append({"label": sensor_name, "xaxis": xaxis, "data": points})
 
     print("===========curves===========")
     print(res)
     return res
 
 
-def get_table_content(odb_load_case,measure_id):
+def get_table_content(odb_load_case, measure_id):
     sql = f"SELECT sensor,count(*) FROM `t_py_test_load_level_data` where project_id={measure_id} GROUP BY sensor limit 1;"
     try:
         conn = get_connection()
@@ -467,32 +484,28 @@ def get_table_content(odb_load_case,measure_id):
         print(e)
     lines = np.asarray(lines, dtype=float)
     res = {}
-    step = lines[:,0].tolist()
-    sensor_value = lines[:,1].tolist()
-    content = [{"label":odb_load_case[ii], "value":ii} for ii in range(len(odb_load_case))]
+    step = lines[:, 0].tolist()
+    sensor_value = lines[:, 1].tolist()
+    content = [{"label": odb_load_case[ii], "value": ii} for ii in range(len(odb_load_case))]
     select_index = []
     for ii in range(len(step)):
         if ii < len(content):
             select_index.append(ii)
         else:
             select_index.append(None)
-    axis_rows.append({"label":"odb-step", "type":"select", "selectOptions":content, "value":select_index})
+    axis_rows.append({"label": "odb-step", "type": "select", "selectOptions": content, "value": select_index})
     res['table'] = axis_rows
     print(res)
     return res
 
 
-def get_simright_test_load_level_comparison(project_id, simright_base_url=None,
-        profile="markdown", axis_label=None, sensors=None, steps=None, shell_layer="bottom", import_sha256=None,
-        example_mode=False, work_condition_id=None, measurement_id=None):
-    example_mode = False
+def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors=None, steps=None, shell_layer="bottom",
+                                            work_condition_id=None, measurement_id=None, use_simright=False):
     sensors = sensors or []
     if len({sensor["name"] for sensor in sensors}) != len(sensors):
         raise ValidationError("测点名称不能重复")
 
     print(f"work_condition_id:{work_condition_id}, measurement_id:{measurement_id}, project_id:{project_id}")
-    if example_mode:
-        return _example_result(project_id, sensors, steps, axis_label)
 
     print("sensors:", sensors)
     if len(sensors) != 0:
@@ -509,23 +522,43 @@ def get_simright_test_load_level_comparison(project_id, simright_base_url=None,
             else:
                 res['curves'].extend(sensor_iter_res['curves'])
             if pair_node is not None:
-                odb_path = get_result_path(work_condition_id)
-                odb_load_case = get_load_cases(odb_path)
-                # selected_steps = [odb_load_case[step] for step in steps]
-                selected_steps = []
-                for step in steps:
-                    if step is None:
-                        selected_steps.append(None)
-                    else:
-                        selected_steps.append(odb_load_case[step])
-                result, step_result_map = get_second_pk_stress_projection(sensor_id, pair_node, odb_path, odb_load_case, measure_id, selected_steps, sensor_name, work_condition_id)
-                if step_result_map:
-                    save_calculate_result_to_db(step_result_map, sensor_id)
-                    print(f"saved extra_json: {step_result_map}")
+                if use_simright:
+                    odb_path = get_result_path(work_condition_id)
+                    odb_load_case = get_load_cases(odb_path)
+                    selected_steps = []
+                    for step in steps:
+                        if step is None:
+                            selected_steps.append(None)
+                        else:
+                            selected_steps.append(odb_load_case[step])
+                    result, step_result_map = get_second_pk_stress_projection(sensor_id, pair_node, odb_path, odb_load_case, measure_id, selected_steps, sensor_name, work_condition_id)
+                    if step_result_map:
+                        save_calculate_result_to_db(step_result_map, sensor_id)
+                        print(f"saved extra_json: {step_result_map}")
+                else:
+                    sql = f"SELECT extra_json FROM `t_measuring_point_info` WHERE id = {sensor_id}"
+                    try:
+                        conn = get_connection()
+                        cursor = conn.cursor()
+                        cursor.execute(sql)
+                        extra_json = cursor.fetchone()
+                        cursor.close()
+                        conn.close()
+                    except Exception as e:
+                        print(e)
+                    result_map = json.loads(extra_json[0])["results"]
+                    odb_steps = json.loads(extra_json[0])["step_order"]
+                    result = []
+                    for iter_step in steps:
+                        if iter_step is not None:
+                            result.append(result_map[odb_steps[iter_step]])
+                        else:
+                            result.append(None)
+
                 test_curve = sensor_iter_res['curves'][0]
                 test_curve_xaxis = test_curve["xaxis"]
-                cal_points = [[test_curve_xaxis[ii],result[ii]] for ii in range(len(test_curve_xaxis))]
-                cal_curve = {"label":sensor_name+" cal", "xaxis":test_curve["xaxis"], "data":cal_points}
+                cal_points = [[test_curve_xaxis[ii], result[ii]] for ii in range(len(test_curve_xaxis))]
+                cal_curve = {"label": sensor_name + " cal", "xaxis": test_curve["xaxis"], "data": cal_points}
                 res['curves'].append(cal_curve)
     else:
         print("get content 111")
@@ -536,5 +569,3 @@ def get_simright_test_load_level_comparison(project_id, simright_base_url=None,
 
     print(f"load level curves:{res}")
     return res
-
-
