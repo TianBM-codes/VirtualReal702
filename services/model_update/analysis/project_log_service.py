@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Optional
+from src.analysis_run_log import write_analysis_log
 
 from src.l3.infra.registry_repo import RegistryRepo
 from src.l3.core.config import settings
@@ -14,6 +15,7 @@ def append_project_log(
     stage: Optional[str] = None,
     percent: Optional[int] = None,
 ) -> None:
+    write_analysis_log(message, stage or level)
     try:
         resolved_percent = None if percent is None else max(0, min(int(percent), 100))
         repo = RegistryRepo(settings.registry_db_path)

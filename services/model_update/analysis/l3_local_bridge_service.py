@@ -1,3 +1,4 @@
+from src.analysis_run_log import write_analysis_log
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,8 @@ def submit_project_result_group_and_wait(
         display_name: Optional[str],
         parse_options: Optional[dict],
 ) -> dict:
+    write_analysis_log(json.dumps({"source_path": source_path, "result_group": result_group,
+                                   "parse_options": parse_options}, ensure_ascii=False), "parse_start")
     resolved_source_path = os.path.abspath(str(source_path))
     if not os.path.exists(resolved_source_path):
         raise NotFoundError("result file not found", {"source_path": resolved_source_path})

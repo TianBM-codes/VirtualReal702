@@ -637,3 +637,21 @@ def test_run_solver_and_parse_project_result_sets_simulation_result_status_to_2_
         )
 
     assert captured["status_updates"][-1] == (1004, {"simulation_result_status": 2})
+
+
+def test_local_solver_persists_full_output_and_detects_early_errors(tmp_path):
+    import sys
+
+    payload = _run_local_solver(
+        command=[sys.executable, '-c',
+                 "import sys; print('begin'); print('x' * 20000); print('end'); print('diagnostic', file=sys.stderr)"],
+        workdir=tmp_path,
+        artifact_stem='persistent',
+        artifact_suffixes=(),
+    )
+    assert payload['ok']
+    stdout = Path(payload['stdout_log_path']).read_text()
+    assert stdout.startswith('begin\n') and stdout.endswith('end\n')
+    assert len(stdout) > 20000
+    assert 'diagnostic' in Path(payload['stderr_log_path']).read_text()
+    assert len(payload['stdout_tail']) <= 4000
