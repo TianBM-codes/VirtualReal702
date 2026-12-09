@@ -283,7 +283,42 @@ def _build_bdf_property_set_capabilities(bdf_parser):
                 }
             )
 
+    capability_rows.extend(_build_linear_spring_capabilities(bdf_model))
     return capability_rows
+
+
+def _build_linear_spring_capabilities(model):
+    groups = {}
+    for eid, element in sorted(model.elements.items()):
+        card = str(getattr(element, "type", ""))
+        if card in {"CELAS2", "CELAS4"}:
+            groups[(card, int(eid))] = [int(eid)]
+        elif card in {"CELAS1", "CELAS3", "CBUSH"}:
+            pid = _element_property_id(element)
+            prop = model.properties.get(pid)
+            if prop is not None and prop.type in {"PELAS", "PBUSH"}:
+                groups.setdefault((prop.type, int(pid)), []).append(int(eid))
+    rows = []
+    for (card, target_id), labels in groups.items():
+        inline = card in {"CELAS2", "CELAS4"}
+        target = model.elements[target_id] if inline else model.properties[target_id]
+        quantities = {f"K{i+1}": value for i, value in enumerate(target.Ki)} if card == "PBUSH" else {"K": target.k}
+        for quantity, value in quantities.items():
+            if value is None:
+                value = 0.0
+            keys = {str(eid): [f"PART::BDF_MODEL::{eid}"] for eid in labels}
+            rows.append({
+                "quantity_code": quantity, "set_name": f"ELEMENT_{target_id}" if inline else f"PROPERTY_{target_id}",
+                "set_type": "ELEMENT" if inline else "PROPERTY", "set_scope": "PART",
+                "instance_name": None, "part_name": "BDF_MODEL", "set_role": "PROPERTY_SET",
+                "element_family": "SPRING", "section_type": card, "material_name": None,
+                "member_count": len(labels), "supports_global": True, "supports_local": True,
+                "current_value": float(value),
+                "extra_json": {"target_type": card, "element_id" if inline else "property_id": target_id,
+                               "element_labels": labels, "target_keys": [k for v in keys.values() for k in v],
+                               "target_keys_by_label": keys, "element_values": {str(eid): float(value) for eid in labels}},
+            })
+    return rows
 
 
 def _build_bdf_octree_node_data(bdf_parser):

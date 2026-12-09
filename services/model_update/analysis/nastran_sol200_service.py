@@ -86,12 +86,13 @@ def _normalize_sol200_parameter_type(value: Any) -> str:
         "H": "H",
         "E": "E",
         "RHO": "RHO",
+        **{key: key for key in ("K", "K1", "K2", "K3", "K4", "K5", "K6")},
     }
     resolved = mapping.get(token)
     if not resolved:
         raise ValidationError(
             "unsupported SOL200 parameter type",
-            {"parameter_type": value, "allowed": ["E", "RHO", "H", "T"]},
+            {"parameter_type": value, "allowed": ["E", "RHO", "H", "T", "K", "K1", "K2", "K3", "K4", "K5", "K6"]},
         )
     return resolved
 
@@ -537,6 +538,15 @@ def _map_selected_parameter_to_sol200(parameter_row: Dict[str, Any]) -> Tuple[Op
         if property_id is None:
             return None, "property_id_unresolved"
         payload["property_id"] = int(property_id)
+    elif quantity_code in {"K", "K1", "K2", "K3", "K4", "K5", "K6"}:
+        extra = dict(parameter_row.get("extra_json") or {})
+        for key in ("target_type", "property_id", "element_id"):
+            if extra.get(key) is not None:
+                payload[key] = extra[key]
+        payload["property_id"] = _infer_property_id(parameter_row)
+        payload["element_id"] = parameter_row.get("element_label") or extra.get("element_id")
+        from services.model_update.solver_prep.spring_parameters import spring_target
+        spring_target(payload)
     return payload, None
 
 
@@ -855,6 +865,7 @@ def _load_project_sol200_parameters(project_id: int) -> List[Dict[str, Any]]:
     payload = list_sol200_parameter_config_entries(project_id)
     return [
         {
+            **dict(item.get("extra_json") or {}),
             "name": item["parameter_name"],
             "type": item["parameter_type"],
             "property_id": item.get("property_id"),
@@ -1488,6 +1499,23 @@ def _resolve_phase1_parameters(
             "SOL200 parameters are required",
             {"parameters": parameters, "parameter_preset": parameter_preset},
         )
+    from services.model_update.solver_prep.spring_parameters import SPRING_TYPES, spring_target, apply_spring_value, validate_spring_value
+    spring_rows = [row for row in resolved if str(row.get("type", "")).upper() in SPRING_TYPES]
+    if spring_rows:
+        model = BDF(debug=False)
+        model.read_bdf(input_bdf, xref=False)
+        seen = set()
+        for row in spring_rows:
+            target = spring_target(row)
+            if target in seen:
+                raise ValidationError("multiple parameters address the same spring stiffness", {"target": target})
+            seen.add(target)
+            apply_spring_value(model, row, row["initial"])
+            for key in ("lower", "upper"):
+                if row.get(key) is not None:
+                    validate_spring_value(row[key])
+            if row.get("lower") is not None and row.get("upper") is not None and row["lower"] > row["upper"]:
+                raise ValidationError("spring lower bound exceeds upper bound", {"parameter": row})
     return resolved
 
 
@@ -1507,11 +1535,23 @@ def _resolve_phase1_input_and_parameters(
             if output_bdf
             else str(base_input.with_name(f"{base_input.stem}_sol200_manual_localized_source.bdf"))
         )
+        from services.model_update.solver_prep.spring_parameters import SPRING_TYPES, localize_spring_parameters
+        parameters = [dict(row) for row in parameters]
+        spring_info = {}
+        if any(str(row.get("type", "")).upper() in SPRING_TYPES and row.get("element_id") is not None
+               and str(row.get("target_type", "")).upper() not in {"CELAS2", "CELAS4"} for row in parameters):
+            model = BDF(debug=False)
+            model.read_bdf(input_bdf, xref=False)
+            spring_info = localize_spring_parameters(model, parameters)
+            if spring_info:
+                model.write_bdf(localized_output, interspersed=False)
+                input_bdf = localized_output
         localized_input_bdf, localized_parameters, info = _localize_manual_property_material_parameters(
             input_bdf=input_bdf,
             output_bdf=localized_output,
             parameters=parameters,
         )
+        info["localized_spring_elements"] = spring_info
         return localized_input_bdf, _resolve_phase1_parameters(
             input_bdf=localized_input_bdf,
             parameters=localized_parameters,

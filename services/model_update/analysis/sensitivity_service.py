@@ -2126,6 +2126,7 @@ def _response_frame_name(row_meta: dict) -> str:
 
 def _sensitivity_parameter_field_name(column_meta: dict) -> str:
     mapping = {
+        **{key: key for key in ("K", "K1", "K2", "K3", "K4", "K5", "K6")},
         "E": "E",
         "RHO": "RHO",
         "T": "THICKNESS",
@@ -2587,11 +2588,11 @@ def _persist_sensitivity_matrix(
             cursor.execute(
                 """
                 INSERT INTO t_mt_py_fem_sensitivity_matrix_parameter (
-                    project_id, analysis_run_id, param_code, param_name, param_type,
+                    project_id, analysis_run_id, param_code, param_name, param_type, target_type,
                     material_id, property_id, element_id, source_material_id, source_property_id,
                     initial_value, lower_bound, upper_bound, unit, seq_no
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     project_id,
@@ -2599,6 +2600,7 @@ def _persist_sensitivity_matrix(
                     f"P{index:04d}",
                     str(parameter_name),
                     _meta_text(column_meta, "param_type", "type"),
+                    _meta_text(column_meta, "target_type"),
                     _meta_int(column_meta, "material_id"),
                     _meta_int(column_meta, "property_id"),
                     _meta_int(column_meta, "element_id"),
@@ -2706,11 +2708,11 @@ def persist_sensitivity_metadata(
             cursor.execute(
                 """
                 INSERT INTO t_mt_py_fem_sensitivity_matrix_parameter (
-                    project_id, analysis_run_id, param_code, param_name, param_type,
+                    project_id, analysis_run_id, param_code, param_name, param_type, target_type,
                     material_id, property_id, element_id, source_material_id, source_property_id,
                     initial_value, lower_bound, upper_bound, unit, seq_no
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     int(project_id),
@@ -2718,6 +2720,7 @@ def persist_sensitivity_metadata(
                     f"P{index:04d}",
                     str(parameter_name),
                     _meta_text(column_meta, "param_type", "type"),
+                    _meta_text(column_meta, "target_type"),
                     _meta_int(column_meta, "material_id"),
                     _meta_int(column_meta, "property_id"),
                     _meta_int(column_meta, "element_id"),
@@ -2799,7 +2802,7 @@ def _load_stored_sensitivity_run(*, project_id: int, batch_no: Optional[str]) ->
 
         cursor.execute(
             """
-            SELECT id, param_code, param_name, param_type, material_id, property_id, element_id,
+            SELECT id, param_code, param_name, param_type, target_type, material_id, property_id, element_id,
                    source_material_id, source_property_id, initial_value, lower_bound, upper_bound, unit, seq_no
             FROM t_mt_py_fem_sensitivity_matrix_parameter
             WHERE analysis_run_id = %s

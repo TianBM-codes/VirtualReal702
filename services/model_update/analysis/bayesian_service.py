@@ -3947,7 +3947,13 @@ def _update_bdf_parameter_values(
         value = float(updated_parameter_values[index])
         if parameter_type in {"E", "RHO", "H", "T"} and value <= 0.0:
             value = _positive_floor(item, value)
-        if parameter_type in {"E", "RHO"}:
+        if parameter_type in {"K", "K1", "K2", "K3", "K4", "K5", "K6"}:
+            from services.model_update.solver_prep.spring_parameters import apply_spring_value
+            apply_spring_value(model, item, value)
+            updated_rows.append({"parameter_name": parameter_name, "parameter_type": parameter_type,
+                                 "property_id": item.get("property_id"), "element_id": item.get("element_id"),
+                                 "updated_value": value})
+        elif parameter_type in {"E", "RHO"}:
             material_id = item.get("material_id")
             if material_id is None:
                 material_id = item.get("source_material_id")

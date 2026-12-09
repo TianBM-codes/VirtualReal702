@@ -812,6 +812,7 @@ CREATE_TABLE_SQL_LIST = [
         param_code VARCHAR(100) NOT NULL COMMENT '参数编码',
         param_name VARCHAR(200) NOT NULL COMMENT '参数名称',
         param_type VARCHAR(32) NULL COMMENT '参数类型',
+        target_type VARCHAR(32) NULL COMMENT 'Nastran目标卡型',
         material_id BIGINT NULL COMMENT '材料ID',
         property_id BIGINT NULL COMMENT '属性ID',
         element_id BIGINT NULL COMMENT '单元ID',
@@ -1466,6 +1467,11 @@ def _run_schema_ddl():
             "t_mt_py_fem_sensitivity_matrix_parameter",
             "param_type",
             "param_type VARCHAR(32) NULL COMMENT '参数类型'",
+        )
+        _ensure_column(
+            "t_mt_py_fem_sensitivity_matrix_parameter",
+            "target_type",
+            "target_type VARCHAR(32) NULL COMMENT 'Nastran目标卡型'",
         )
         _ensure_column(
             "t_mt_py_fem_sensitivity_matrix_parameter",

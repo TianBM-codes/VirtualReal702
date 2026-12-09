@@ -64,6 +64,23 @@ class _FakeConnection:
         return None
 
 
+def test_persist_spring_target_type(monkeypatch):
+    cursor = _FakeCursor()
+    conn = _FakeConnection(cursor)
+    monkeypatch.setattr(sensitivity_service, 'get_connection', lambda: conn)
+    sensitivity_service._persist_sensitivity_matrix(
+        project_id=7, batch_no='spring', case_name='inline_spring',
+        matrix_payload={
+            'source': {},
+            'response_rows': [dict(response_name='FREQ1', response_type='FREQ', mode_number=1)],
+            'parameter_columns': [dict(parameter_name='STIFF', type='K', target_type='CELAS4', element_id=5, initial=25.)],
+            'matrix': [[0.1]],
+        })
+    sql, values = next((sql, values) for sql, values in cursor.executed
+                       if 'INSERT INTO t_mt_py_fem_sensitivity_matrix_parameter' in sql)
+    assert sql.count('%s') == len(values) == 16
+    assert values[4:6] == ('K', 'CELAS4')
+
 def test_persist_sensitivity_matrix_stores_metadata_columns(monkeypatch):
     cursor = _FakeCursor()
     conn = _FakeConnection(cursor)
@@ -112,8 +129,9 @@ def test_persist_sensitivity_matrix_stores_metadata_columns(monkeypatch):
     assert response_insert[4] == "FREQ"
     assert response_insert[5] == 1
     assert parameter_insert[4] == "E"
-    assert parameter_insert[5:10] == (901, 801, 1548, 701, 601)
-    assert parameter_insert[10:13] == (210000.0, 168000.0, 252000.0)
+    assert parameter_insert[5] is None
+    assert parameter_insert[6:11] == (901, 801, 1548, 701, 601)
+    assert parameter_insert[11:14] == (210000.0, 168000.0, 252000.0)
     assert conn.committed is True
     assert result["source"]["source_kind"] == "op2"
 

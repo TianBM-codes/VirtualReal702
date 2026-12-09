@@ -292,6 +292,11 @@ def _apply_physical_parameter_value_floor(
     for index, raw_row in enumerate(parameter_columns or []):
         row = dict(raw_row or {})
         resolved_type = str(row.get("param_type") or row.get("parameter_type") or row.get("type") or "").upper()
+        if resolved_type in {"K", "K1", "K2", "K3", "K4", "K5", "K6"}:
+            if not np.isfinite(values[index]):
+                raise ValidationError("modal spring stiffness must be finite", {"parameter": row})
+            values[index] = max(0.0, float(values[index]))
+            continue
         if resolved_type not in {"E", "RHO", "H", "T"}:
             continue
         candidate = float(values[index])

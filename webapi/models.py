@@ -963,6 +963,7 @@ class PBSJobStatusRequest(BaseModel):
 class NastranParameterRequest(BaseModel):
     name: str
     type: str
+    target_type: Optional[str] = None
     property_id: Optional[int] = None
     material_id: Optional[int] = None
     element_id: Optional[int] = None

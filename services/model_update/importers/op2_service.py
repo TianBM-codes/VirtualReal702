@@ -1106,7 +1106,7 @@ def _build_op2_parameter_columns_with_mappings(
         element_id = column_meta.get("element_id")
         if element_id is not None:
             targets = [int(element_id)]
-        elif parameter_type == "H":
+        elif parameter_type in {"H", "K", "K1", "K2", "K3", "K4", "K5", "K6"}:
             property_id = column_meta.get("property_id")
             if property_id is None:
                 raise ValidationError(
@@ -1451,7 +1451,7 @@ def export_sensitivity_to_vtu(
                 ptype = str(meta.get("param_type") or meta.get("type") or "").upper()
                 if meta.get("element_id") is not None and int(meta["element_id"]) == int(element_id):
                     candidates.append(float(matrix[row_index, col_idx]))
-                elif ptype == "H" and meta.get("property_id") is not None and pid == int(meta["property_id"]):
+                elif ptype in {"H", "K", "K1", "K2", "K3", "K4", "K5", "K6"} and meta.get("property_id") is not None and pid == int(meta["property_id"]):
                     candidates.append(float(matrix[row_index, col_idx]))
                 elif ptype in {"E", "RHO"} and meta.get("material_id") is not None and int(meta["material_id"]) in mids:
                     candidates.append(float(matrix[row_index, col_idx]))

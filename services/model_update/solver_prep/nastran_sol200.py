@@ -31,12 +31,13 @@ def _normalize_sol200_parameter_type(value: Any) -> str:
         "H": "H",
         "E": "E",
         "RHO": "RHO",
+        **{key: key for key in ("K", "K1", "K2", "K3", "K4", "K5", "K6")},
     }
     resolved = mapping.get(token)
     if not resolved:
         raise ValidationError(
             "unsupported SOL200 parameter type",
-            {"supported_types": ["H", "T", "E", "RHO"], "parameter_type": token},
+            {"supported_types": ["H", "T", "E", "RHO", "K", "K1", "K2", "K3", "K4", "K5", "K6"], "parameter_type": token},
         )
     return resolved
 
@@ -153,7 +154,7 @@ def _is_continuation_line(line: str) -> bool:
     stripped = line.lstrip()
     if not stripped:
         return False
-    return stripped[0] in {"+", "*", ","}
+    return stripped[0] in {"+", "*", ","} or (len(line) > 8 and not line[:8].strip())
 
 
 def _format_desvar_line(index: int, parameter: Dict[str, Any]) -> str:
@@ -214,6 +215,20 @@ def _normalize_sol200_response_label(name: object, *, fallback_prefix: str, inde
 
 def _build_parameter_relation_lines(index: int, parameter: Dict[str, Any]) -> List[str]:
     ptype = _normalize_sol200_parameter_type(parameter.get("type"))
+    from .spring_parameters import SPRING_TYPES, spring_target, validate_spring_value
+    if ptype in SPRING_TYPES:
+        card, target_id, field = spring_target(parameter)
+        for key in ("initial", "lower", "upper"):
+            if parameter.get(key) is not None:
+                validate_spring_value(parameter[key])
+        return [
+            _format_relation_header_line(
+                card_name="DVCREL1" if card in {"CELAS2", "CELAS4"} else "DVPREL1",
+                relation_id=index, target_type=card, target_id=target_id,
+                field_name="3" if card == "PELAS" else field,
+            ),
+            _format_relation_continuation_line(desvar_id=index),
+        ]
     if ptype == "H":
         property_id = parameter.get("property_id")
         if property_id is None:
@@ -258,7 +273,7 @@ def _build_parameter_relation_lines(index: int, parameter: Dict[str, Any]) -> Li
         ]
     raise ValidationError(
         "unsupported SOL200 parameter type",
-        {"supported_types": ["H", "T", "E", "RHO"], "parameter_type": ptype},
+        {"supported_types": ["H", "T", "E", "RHO", "K", "K1", "K2", "K3", "K4", "K5", "K6"], "parameter_type": ptype},
     )
 
 
@@ -566,7 +581,7 @@ def build_sol200_lines(
 def filter_sol200_bulk_lines(bulk_lines: List[str]) -> List[str]:
     filtered: List[str] = []
     skipping_continuation = False
-    skip_prefixes = ("EIG", "DES", "DCO", "DRE", "DVM", "DVP", "DSC")
+    skip_prefixes = ("EIG", "DES", "DCO", "DRE", "DVM", "DVP", "DVC", "DSC")
     for line in bulk_lines:
         stripped = line.lstrip()
         if not stripped:

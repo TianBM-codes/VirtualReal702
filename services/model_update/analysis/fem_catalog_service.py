@@ -902,11 +902,15 @@ _SUPPORTED_CORRECTION_QUANTITIES = (
     {"quantity_code": "E", "quantity_name": "E", "unit": None, "enabled": 1, "sort_no": 1},
     {"quantity_code": "T", "quantity_name": "T", "unit": None, "enabled": 1, "sort_no": 2},
     {"quantity_code": "RHO", "quantity_name": "RHO", "unit": None, "enabled": 1, "sort_no": 3},
+    *({"quantity_code": key, "quantity_name": key, "unit": None, "enabled": 1, "sort_no": i + 4}
+      for i, key in enumerate(("K", "K1", "K2", "K3", "K4", "K5", "K6"))),
 )
 
 
 def _quantity_description(quantity_code: str, quantity_name: Optional[str] = None) -> str:
     token = str(quantity_code or "").strip().upper()
+    if token in {"K", "K1", "K2", "K3", "K4", "K5", "K6"}:
+        return "弹簧刚度" if token == "K" else f"连接局部方向 {token} 刚度"
     if token == "E":
         return "杨氏模量"
     if token == "T":
@@ -996,8 +1000,8 @@ def _normalize_quantity_code(quantity_code: str) -> str:
     value = str(quantity_code or "").strip().upper()
     if value == "H":
         return "T"
-    if value not in {"E", "T", "RHO"}:
-        raise ValueError("quantity_code must be one of: E, T, RHO")
+    if value not in {"E", "T", "RHO", "K", "K1", "K2", "K3", "K4", "K5", "K6"}:
+        raise ValueError("quantity_code must be one of: E, T, RHO, K, K1, K2, K3, K4, K5, K6")
     return value
 
 
@@ -1176,6 +1180,8 @@ def _extract_quantity_set_capabilities(model) -> List[dict]:
 
         for quantity in _SUPPORTED_CORRECTION_QUANTITIES:
             quantity_code = str(quantity["quantity_code"])
+            if quantity_code not in quantity_maps:
+                continue
             values_by_label = {
                 str(label): quantity_maps[quantity_code][(part_name, int(label))]
                 for label in labels
@@ -2390,12 +2396,18 @@ def create_optimization_parameter(project_id, candidate_code=None, quantity_code
         resolved_upper = float(upper)
         if resolved_lower > resolved_upper:
             raise ValueError("lower must be <= upper")
+        if resolved_quantity_code in {"K", "K1", "K2", "K3", "K4", "K5", "K6"}:
+            from services.model_update.solver_prep.spring_parameters import validate_spring_value
+            validate_spring_value(resolved_lower)
+            validate_spring_value(resolved_upper)
         resolved_prob_id = int(prob_id or 0)
         quantity_code_candidates = [resolved_quantity_code]
         if resolved_quantity_code == "T":
             quantity_code_candidates.append("H")
         provided_element_labels = [int(item) for item in (element_labels or [])]
         has_manual_elements = bool(provided_element_labels)
+        if has_manual_elements and resolved_quantity_code in {"K", "K1", "K2", "K3", "K4", "K5", "K6"}:
+            raise ValueError("spring parameters require a BDF capability set; use LOCAL selection for per-element stiffness")
         if has_manual_elements and set_name:
             raise ValueError("set_name and element_labels cannot be provided together")
         if not all_elements_e and not has_manual_elements and not set_name:
@@ -2685,6 +2697,7 @@ def create_optimization_parameter(project_id, candidate_code=None, quantity_code
                 description or "",
                 _json_dumps(resolved_usage_scope),
                 _json_dumps({
+                    **{key: capability_extra[key] for key in ("target_type", "property_id", "element_id") if key in capability_extra},
                     "target_keys": target_keys,
                     "element_labels": element_labels,
                 }),
@@ -2721,6 +2734,7 @@ def create_optimization_parameter(project_id, candidate_code=None, quantity_code
                     description or "",
                     _json_dumps(resolved_usage_scope),
                     _json_dumps({
+                        **{key: capability_extra[key] for key in ("target_type", "property_id", "element_id") if key in capability_extra},
                         "target_keys": row_target_keys,
                         "element_labels": [int(element_label)],
                     }),
