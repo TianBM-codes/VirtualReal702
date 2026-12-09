@@ -30,7 +30,7 @@ def test_parse_preserves_dynamic_headers_repeated_levels_and_excluded_values(tmp
     assert meta["sensor_names"] == ["UP", "DOWN"]
     assert meta["ignored_trailing_values"] == {"UP": 999, "DOWN": -999}
     assert [row[1] for row in rows[:3]] == [0, 1, 2]
-    assert [row[2] for row in rows[:3]] == [Decimal(0), Decimal(1), Decimal(0)]
+    assert [row[2] for row in rows[:3]] == ["0.0", "1.0", "0.0"]
     assert [row[3] for row in rows[:3]] == [0, 10, 2]
     assert meta["page_headers"] and meta["start_datetime"] == "2026-09-12T01:10:03"
     assert "frequency" not in meta

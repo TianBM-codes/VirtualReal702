@@ -1,7 +1,6 @@
 """Measured curves from the dedicated load-level test-data table."""
 import math
 import json
-from decimal import Decimal
 
 from db import get_connection
 from src.l3.core.errors import ValidationError
@@ -16,7 +15,7 @@ def get_sensor_curve(project_id, sensor, work_condition_id=None, measurement_id=
         cursor.execute("""SELECT load_level, sample_index, reading_value, unit
             FROM t_py_test_load_level_data
             WHERE project_id = %s AND sensor = %s AND work_condition_id = %s AND measurement_id = %s
-            ORDER BY CASE WHEN sample_index IS NULL THEN load_level ELSE sample_index END, id""",
+            ORDER BY sample_index, id""",
                        (project_id, sensor, condition, measurement))
         rows = cursor.fetchall()
         axis_label, axis = None, None
@@ -37,9 +36,7 @@ def get_sensor_curve(project_id, sensor, work_condition_id=None, measurement_id=
             raise ValidationError("同一传感器的加载级数据存在不同单位，请统一后查询")
         points = []
         for index, row in enumerate(rows):
-            level = format(Decimal(str(axis[index] if axis is not None else row["load_level"])), "f")
-            if "." in level:
-                level = level.rstrip("0").rstrip(".")
+            level = str(axis[index] if axis is not None else row["load_level"])
             value = None if row["reading_value"] is None else float(row["reading_value"])
             if value is not None and not math.isfinite(value):
                 value = None

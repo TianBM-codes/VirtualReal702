@@ -3,12 +3,11 @@
 python tools/import_test_load_levels.py --project-id 2026101601 --csv readings.csv
 Optional scope: --work-condition-id condition-001 --measurement-id measurement-001
 CSV columns: sensor,load_level,value; optional: unit,remark.
-Blank value cells are stored as SQL NULL. Existing levels are rejected unless
---update-existing is explicitly supplied. All readings commit in one transaction.
+Blank values are stored as SQL NULL. Repeated load levels are allowed.
+--update-existing replaces matching CSV rows in the selected scope. All readings commit in one transaction.
 """
 import argparse
 import csv
-from decimal import Decimal, InvalidOperation
 import json
 import math
 from pathlib import Path
@@ -23,7 +22,7 @@ from services.model_update.analysis.load_level_scope import scope_ids
 
 
 def read_rows(path):
-    rows, seen = [], set()
+    rows = []
     with open(path, "r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         if not {"sensor", "load_level", "value"}.issubset(reader.fieldnames or []):
@@ -33,21 +32,17 @@ def read_rows(path):
             unit = (row.get("unit") or "").strip() or None
             remark = (row.get("remark") or "").strip() or None
             try:
-                level = Decimal((row.get("load_level") or "").strip())
-                if not level.is_finite() or level < 0 or level >= Decimal("1000000000000") or level != level.quantize(Decimal(".00000001")):
-                    raise ValueError("load_level must be nonnegative with at most 8 decimal places")
+                level = (row.get("load_level") or "").strip()
+                if not level or len(level) > 100:
+                    raise ValueError("load_level must contain 1 to 100 characters")
                 raw = (row.get("value") or "").strip()
                 value = float(raw) if raw else None
                 if value is not None and not math.isfinite(value):
                     raise ValueError("value must be finite or blank")
-            except (ValueError, InvalidOperation) as exc:
+            except ValueError as exc:
                 raise ValueError("CSV line %s: %s" % (line, exc)) from exc
             if not sensor or len(sensor) > 100 or (unit and len(unit) > 32) or (remark and len(remark) > 255):
                 raise ValueError("CSV line %s: invalid sensor/unit/remark length" % line)
-            key = sensor, level
-            if key in seen:
-                raise ValueError("CSV line %s: duplicate sensor/load_level" % line)
-            seen.add(key)
             rows.append((sensor, level, value, unit, remark))
     if not rows:
         raise ValueError("CSV contains no readings")
@@ -73,7 +68,11 @@ def store_rows(project_id, rows, update_existing=False, work_condition_id=None, 
             (project_id, sensor, load_level, reading_value, unit, remark, work_condition_id, measurement_id)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s)"""
         if update_existing:
-            sql += " ON DUPLICATE KEY UPDATE reading_value=VALUES(reading_value), unit=VALUES(unit), remark=VALUES(remark)"
+            for sensor, level in dict.fromkeys((row[0], str(row[1])) for row in rows):
+                cursor.execute("DELETE FROM t_py_test_load_level_data WHERE project_id=%s "
+                               "AND sensor=%s AND load_level=%s AND work_condition_id=%s "
+                               "AND measurement_id=%s AND sample_index IS NULL",
+                               (project_id, sensor, level, condition, measurement))
         for row in rows:
             cursor.execute(sql, (project_id, *row, condition, measurement))
         connection.commit()

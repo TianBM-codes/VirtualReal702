@@ -1,6 +1,5 @@
 """Download, parse and atomically replace a project's fixed-width test data."""
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import math
@@ -51,12 +50,8 @@ def prepare_import(local_path, source, axis_label=None, unit=None, ignore_last_r
     if any(not math.isfinite(value) for row in axes for value in row["value"]):
         raise ValidationError("加载信息包含非有限数值")
     levels = parsed.ax_infors[axis_label]
-    try:
-        if any(abs(Decimal(str(value))) >= Decimal("1000000000000") or
-               Decimal(str(value)) != Decimal(str(value)).quantize(Decimal(".00000001")) for value in levels):
-            raise ValueError("横轴值超出 load_level 的数值精度")
-    except (ValueError, InvalidOperation) as exc:
-        raise ValidationError("所选横轴超出数据库数值精度") from exc
+    if any(len(str(value)) > 100 for value in levels):
+        raise ValidationError("加载级超过 100 字符")
     ignored, rows = {}, []
     for name, raw in parsed.gauge_data.items():
         if len(name) > 100 or not all(math.isfinite(value) for value in raw):
@@ -68,7 +63,7 @@ def prepare_import(local_path, source, axis_label=None, unit=None, ignore_last_r
                 "ignore_last_reading": ignore_last_reading})
         if ignore_last_reading:
             ignored[name] = raw[-1]
-        rows.extend((name, index, Decimal(str(levels[index])), value, unit)
+        rows.extend((name, index, str(levels[index]), value, unit)
                     for index, value in enumerate(values))
     metadata = {"source_url_or_path": source, "local_path": str(local_path),
                 "sha256": hashlib.sha256(Path(local_path).read_bytes()).hexdigest(),

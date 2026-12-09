@@ -99,15 +99,14 @@ TXT 导入数据按原始记录序号排列，横轴来自 `extra_json.test_load
 | id | 自增主键 |
 | project_id | 工程 ID，BIGINT |
 | sensor | 传感器名称 |
-| load_level | 加载级，非负数，最多 8 位小数 |
+| load_level | 加载级，VARCHAR(100)，保留字符串值 |
 | sample_index | TXT 原始记录序号，从 0 开始；旧 CSV 记录为空 |
-| legacy_load_level | 兼容 CSV 唯一键的自动生成列，无需填写 |
 | reading_value | 实测值，可为空 |
 | unit | 读数单位，可为空 |
 | remark | 备注，可为空 |
 | created_at / updated_at | 创建及更新时间 |
 
-CSV 记录的 `project_id + sensor + load_level` 唯一；TXT 记录的 `project_id + sensor + sample_index` 唯一。
+加载级及采样序号不再有业务唯一索引，仅保留 id 主键，允许重复记录。
 同一传感器的曲线应使用相同单位，发现混合单位时接口报错。
 加载级是试验数据自己的横坐标，与有限元的 step/frame 不自动对应。
 

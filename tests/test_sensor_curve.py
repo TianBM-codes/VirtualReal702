@@ -53,9 +53,9 @@ class Connection:
 
 def test_load_level_curve_format_and_project_scope(monkeypatch):
     cursor = Cursor([
-        {"load_level": Decimal("0.00000000"), "reading_value": 0, "unit": "mm"},
-        {"load_level": Decimal("1.50000000"), "reading_value": None, "unit": "mm"},
-        {"load_level": Decimal("2.00000000"), "reading_value": .2, "unit": "mm"}])
+        {"load_level": "0", "reading_value": 0, "unit": "mm"},
+        {"load_level": "1.5", "reading_value": None, "unit": "mm"},
+        {"load_level": "2", "reading_value": .2, "unit": "mm"}])
     connection = Connection(cursor)
     monkeypatch.setattr(service, "get_connection", lambda: connection)
     result = service.get_sensor_curve(7, "SG'1")
@@ -64,7 +64,7 @@ def test_load_level_curve_format_and_project_scope(monkeypatch):
     assert result["unit"] == "mm"
     assert result["summary"] == {"curve_count": 1, "point_count": 3}
     sql, params = cursor.executed[0]
-    assert params == (7, "SG'1", "", "") and "ORDER BY CASE" in sql
+    assert params == (7, "SG'1", "", "") and "ORDER BY sample_index, id" in sql
     assert connection.closed and cursor.closed
 
 
@@ -82,9 +82,9 @@ def test_mixed_units_rejected(monkeypatch):
 
 @pytest.mark.parametrize("text", [
     "sensor,load_level,value\nSG1,1,nan\n",
-    "sensor,load_level,value\nSG1,-1,2\n",
-    "sensor,load_level,value\nSG1,0.000000001,2\n",
-    "sensor,load_level,value\nSG1,1,2\nSG1,1.0,3\n",
+    "sensor,load_level,value\nSG1,,2\n",
+    "sensor,load_level,value\nSG1," + "x" * 101 + ",2\n",
+
     "sensor,load_level,value\n,1,2\n",
     "sensor,load_level,value\n",
     "sensor,load_level,value,unit\nSG1,1,1,mm\nSG1,2,2,m\n",
@@ -102,7 +102,7 @@ def test_csv_and_atomic_import(monkeypatch, tmp_path):
     path = tmp_path / "readings.csv"
     path.write_text("sensor,load_level,value,unit,remark\nSG1,0,0,mm,start\nSG1,1.5,,mm,missing\n", encoding="utf-8-sig")
     rows = importer.read_rows(path)
-    assert rows[1][1:3] == (Decimal("1.5"), None)
+    assert rows[1][1:3] == ("1.5", None)
     cursor = Cursor()
     connection = Connection(cursor)
     monkeypatch.setattr(importer, "get_connection", lambda: connection)
@@ -122,7 +122,8 @@ def test_update_existing_is_explicit(monkeypatch):
     cursor = Cursor()
     monkeypatch.setattr(importer, "get_connection", lambda: Connection(cursor))
     importer.store_rows(7, [("SG1", Decimal("1"), .2, None, None)], update_existing=True)
-    assert "ON DUPLICATE KEY UPDATE" in cursor.executed[-1][0]
+    assert any("DELETE FROM" in sql for sql, _ in cursor.executed)
+    assert "DUPLICATE KEY" not in cursor.executed[-1][0]
 
 
 def test_route_and_request(monkeypatch):
@@ -144,3 +145,10 @@ def test_route_and_request(monkeypatch):
     assert "/get/sensor_curve" not in app.openapi()["paths"]
     with pytest.raises(ValueError):
         SensorCurveRequest(project_id=7, sensor=" ")
+
+
+def test_string_and_repeated_load_levels(tmp_path):
+    path = tmp_path / "strings.csv"
+    path.write_text("sensor,load_level,value\nSG1,stage-A,1\nSG1,stage-A,2\nSG1,0.000000001,3\n", encoding="utf-8")
+    rows = importer.read_rows(path)
+    assert [r[1] for r in rows] == ["stage-A", "stage-A", "0.000000001"]

@@ -12,7 +12,10 @@ class _FakeCursor:
         normalized = " ".join(str(sql).split())
         if "FROM information_schema.COLUMNS" in normalized:
             table_name = params[1]
-            column_name = params[2]
+            column_name = params[2] if len(params) > 2 else "load_level"
+            if "SELECT DATA_TYPE" in normalized:
+                self._fetchone = ("varchar", 100)
+                return
             if (
                 table_name == "t_mt_py_fem_modal_correlation" and column_name in {"flip", "msf"}
             ) or (

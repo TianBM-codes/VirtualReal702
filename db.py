@@ -17,18 +17,14 @@ CREATE_TEST_LOAD_LEVEL_DATA_TABLE_SQL = """
         work_condition_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '工况ID，空字符串兼容历史数据',
         measurement_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '测量ID，空字符串兼容历史数据',
         sensor VARCHAR(100) NOT NULL COMMENT '传感器名称',
-        load_level DECIMAL(20,8) NOT NULL COMMENT '加载级，曲线横坐标',
+        load_level VARCHAR(100) NOT NULL COMMENT '加载级，曲线横坐标',
         sample_index INT NULL COMMENT 'TXT原始记录序号，从0开始',
-        legacy_load_level DECIMAL(20,8) GENERATED ALWAYS AS
-            (CASE WHEN sample_index IS NULL THEN load_level ELSE NULL END) STORED,
         reading_value DOUBLE NULL COMMENT '实测值，缺失时为NULL',
         unit VARCHAR(32) NULL COMMENT '读数单位',
         remark VARCHAR(255) NULL COMMENT '备注',
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        PRIMARY KEY (id),
-        UNIQUE KEY uk_project_sensor_level (project_id, work_condition_id, measurement_id, sensor, legacy_load_level),
-        UNIQUE KEY uk_project_sensor_sample (project_id, work_condition_id, measurement_id, sensor, sample_index)
+        PRIMARY KEY (id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='加载级试验数据表';
 """
 
@@ -1148,31 +1144,38 @@ def ensure_tables_exist():
 
 
 def ensure_test_load_level_schema(cursor):
-    """Keep legacy CSV upserts while allowing repeated TXT axis values."""
+    """Use string load levels without business uniqueness constraints."""
     cursor.execute(CREATE_TEST_LOAD_LEVEL_DATA_TABLE_SQL)
     for column, definition in (
         ("work_condition_id", "work_condition_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '工况ID'"),
         ("measurement_id", "measurement_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '测量ID'"),
         ("sample_index", "sample_index INT NULL COMMENT 'TXT原始记录序号，从0开始'"),
-        ("legacy_load_level", "legacy_load_level DECIMAL(20,8) GENERATED ALWAYS AS "
-         "(CASE WHEN sample_index IS NULL THEN load_level ELSE NULL END) STORED"),
     ):
         cursor.execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s "
                        "AND TABLE_NAME=%s AND COLUMN_NAME=%s", (DB_CONFIG["database"], "t_py_test_load_level_data", column))
         if cursor.fetchone() is None:
             cursor.execute("ALTER TABLE t_py_test_load_level_data ADD COLUMN " + definition)
-    for name, columns in (
-        ("uk_project_sensor_level", ["project_id", "work_condition_id", "measurement_id", "sensor", "legacy_load_level"]),
-        ("uk_project_sensor_sample", ["project_id", "work_condition_id", "measurement_id", "sensor", "sample_index"]),
-    ):
-        cursor.execute("SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=%s "
-                       "AND TABLE_NAME=%s AND INDEX_NAME=%s ORDER BY SEQ_IN_INDEX",
+    for name in ("uk_project_sensor_level", "uk_project_sensor_sample"):
+        cursor.execute("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=%s "
+                       "AND TABLE_NAME=%s AND INDEX_NAME=%s LIMIT 1",
                        (DB_CONFIG["database"], "t_py_test_load_level_data", name))
-        existing = [row["COLUMN_NAME"] if isinstance(row, dict) else row[0] for row in cursor.fetchall()]
-        if existing != columns:
-            prefix = "DROP INDEX " + name + ", " if existing else ""
-            cursor.execute("ALTER TABLE t_py_test_load_level_data " + prefix +
-                           "ADD UNIQUE KEY " + name + " (" + ",".join(columns) + ")")
+        if cursor.fetchone() is not None:
+            cursor.execute("ALTER TABLE t_py_test_load_level_data DROP INDEX " + name)
+    cursor.execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s "
+                   "AND TABLE_NAME=%s AND COLUMN_NAME='legacy_load_level'",
+                   (DB_CONFIG["database"], "t_py_test_load_level_data"))
+    if cursor.fetchone() is not None:
+        cursor.execute("ALTER TABLE t_py_test_load_level_data DROP COLUMN legacy_load_level")
+    cursor.execute("SELECT DATA_TYPE, CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS "
+                   "WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s AND COLUMN_NAME='load_level'",
+                   (DB_CONFIG["database"], "t_py_test_load_level_data"))
+    column = cursor.fetchone()
+    if column is not None:
+        kind, length = ((column["DATA_TYPE"], column["CHARACTER_MAXIMUM_LENGTH"])
+                        if isinstance(column, dict) else column[:2])
+        if kind.lower() != "varchar" or length != 100:
+            cursor.execute("ALTER TABLE t_py_test_load_level_data MODIFY COLUMN "
+                           "load_level VARCHAR(100) NOT NULL COMMENT '加载级，曲线横坐标'")
 
 
 def _run_schema_ddl():
