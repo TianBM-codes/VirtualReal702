@@ -429,7 +429,13 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
     except Exception as e:
         print(e)
     lines = np.asarray(lines, dtype=float)
-    # print(lines)
+    if len(lines) == 0:
+        res = {}
+        res['curves'] = []
+        xaxis = []
+        points = [[]]
+        res['curves'].append({"label": sensor_name, "xaxis": xaxis, "data": points})
+        return res
 
     res = {}
     step = lines[:, 0].tolist()
@@ -546,20 +552,24 @@ def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors
                         conn.close()
                     except Exception as e:
                         print(e)
-                    result_map = json.loads(extra_json[0])["results"]
-                    odb_steps = json.loads(extra_json[0])["step_order"]
-                    result = []
-                    for iter_step in steps:
-                        if iter_step is not None:
-                            result.append(result_map[odb_steps[iter_step]])
-                        else:
-                            result.append(None)
 
-                test_curve = sensor_iter_res['curves'][0]
-                test_curve_xaxis = test_curve["xaxis"]
-                cal_points = [[test_curve_xaxis[ii], result[ii]] for ii in range(len(test_curve_xaxis))]
-                cal_curve = {"label": sensor_name + " cal", "xaxis": test_curve["xaxis"], "data": cal_points}
-                res['curves'].append(cal_curve)
+                    if extra_json[0] is None:
+                        print(f"sensor_id:{sensor_id} extra_json is None")
+                    else:
+                        result_map = json.loads(extra_json[0])["results"]
+                        odb_steps = json.loads(extra_json[0])["step_order"]
+                        result = []
+                        for iter_step in steps:
+                            if iter_step is not None:
+                                result.append(result_map[odb_steps[iter_step]])
+                            else:
+                                result.append(None)
+
+                        test_curve = sensor_iter_res['curves'][0]
+                        test_curve_xaxis = test_curve["xaxis"]
+                        cal_points = [[test_curve_xaxis[ii], result[ii]] for ii in range(len(test_curve_xaxis))]
+                        cal_curve = {"label": sensor_name + " cal", "xaxis": test_curve["xaxis"], "data": cal_points}
+                        res['curves'].append(cal_curve)
     else:
         print("get content 111")
         measure_id = measurement_id
