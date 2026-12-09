@@ -443,7 +443,7 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
     res['curves'] = []
     xaxis = [str(ii) for ii in step]
     points = [[xaxis[ii], sensor_value[ii]] for ii in range(len(xaxis))]
-    res['curves'].append({"label": sensor_name, "xaxis": xaxis, "data": points})
+    res['curves'].append({"label": sensor_name, "xaxis": xaxis, "data": points, "is_calculated": False})
 
     print("===========curves===========")
     print(res)
@@ -542,18 +542,21 @@ def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors
                         save_calculate_result_to_db(step_result_map, sensor_id)
                         print(f"saved extra_json: {step_result_map}")
                 else:
-                    sql = f"SELECT extra_json FROM `t_measuring_point_info` WHERE id = {sensor_id}"
+                    sql = ("SELECT extra_json FROM `t_measuring_point_info` "
+                           "WHERE test_work_condition_id=%s AND is_from_test_data='0' "
+                           "AND measuring_point_name = (SELECT measuring_point_name FROM "
+                           "`t_measuring_point_info` WHERE id=%s)")
                     try:
                         conn = get_connection()
                         cursor = conn.cursor()
-                        cursor.execute(sql)
+                        cursor.execute(sql, (work_condition_id, sensor_id))
                         extra_json = cursor.fetchone()
                         cursor.close()
                         conn.close()
-                    except Exception as e:
-                        print(e)
+                    except Exception:
+                        raise
 
-                    if extra_json[0] is None:
+                    if not extra_json or extra_json[0] is None:
                         print(f"sensor_id:{sensor_id} extra_json is None")
                     else:
                         result_map = json.loads(extra_json[0])["results"]
@@ -561,14 +564,22 @@ def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors
                         result = []
                         for iter_step in steps:
                             if iter_step is not None:
-                                result.append(result_map[odb_steps[iter_step]])
+                                if iter_step >= len(odb_steps):
+                                    result.append(None)
+                                else:
+                                    result.append(result_map[odb_steps[iter_step]])
                             else:
                                 result.append(None)
 
                         test_curve = sensor_iter_res['curves'][0]
                         test_curve_xaxis = test_curve["xaxis"]
-                        cal_points = [[test_curve_xaxis[ii], result[ii]] for ii in range(len(test_curve_xaxis))]
-                        cal_curve = {"label": sensor_name + " cal", "xaxis": test_curve["xaxis"], "data": cal_points}
+                        cal_points = []
+                        for ii in range(len(test_curve_xaxis)):
+                            if ii < len(result):
+                                cal_points.append([test_curve_xaxis[ii], result[ii]])
+                            else:
+                                cal_points.append([test_curve_xaxis[ii], None])
+                        cal_curve = {"label": sensor_name + " cal", "xaxis": test_curve["xaxis"], "data": cal_points, "is_calculated": True}
                         res['curves'].append(cal_curve)
     else:
         print("get content 111")
