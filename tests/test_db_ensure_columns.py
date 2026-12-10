@@ -27,6 +27,8 @@ class _FakeCursor:
             else:
                 self._fetchone = (1,)
             self._fetchall = []
+        elif normalized == "SHOW COLUMNS FROM t_py_test_load_level_data":
+            self._fetchall = [("measurement_id", "bigint"), ("work_condition_id", "bigint")]
         elif normalized.startswith("SHOW COLUMNS FROM") and "LIKE 'point'" in normalized:
             self._fetchone = ("point", "varchar(100)")
             self._fetchall = []

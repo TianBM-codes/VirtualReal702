@@ -1,7 +1,7 @@
 """Import measured load-level readings from CSV into the configured MySQL DB.
 
 python tools/import_test_load_levels.py --project-id 2026101601 --csv readings.csv
-Optional scope: --work-condition-id condition-001 --measurement-id measurement-001
+Optional scope: --work-condition-id 1 --measurement-id 100
 CSV columns: sensor,load_level,value; optional: unit,remark.
 Blank values are stored as SQL NULL. Repeated load levels are allowed.
 --update-existing replaces matching CSV rows in the selected scope. All readings commit in one transaction.
@@ -56,25 +56,23 @@ def read_rows(path):
 
 
 def store_rows(project_id, rows, update_existing=False, work_condition_id=None, measurement_id=None):
-    condition, measurement = scope_ids(work_condition_id, measurement_id)
-    if project_id <= 0 or project_id > 9223372036854775807:
-        raise ValueError("project_id must be a positive BIGINT")
+    condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     connection = get_connection()
     cursor = connection.cursor()
     try:
         ensure_test_load_level_schema(cursor)
         connection.commit()
         sql = """INSERT INTO t_py_test_load_level_data
-            (project_id, sensor, load_level, reading_value, unit, remark, work_condition_id, measurement_id)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)"""
+            (sensor, load_level, reading_value, unit, remark, work_condition_id, measurement_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)"""
         if update_existing:
             for sensor, level in dict.fromkeys((row[0], str(row[1])) for row in rows):
-                cursor.execute("DELETE FROM t_py_test_load_level_data WHERE project_id=%s "
-                               "AND sensor=%s AND load_level=%s AND work_condition_id=%s "
+                cursor.execute("DELETE FROM t_py_test_load_level_data WHERE "
+                               "sensor=%s AND load_level=%s AND work_condition_id=%s "
                                "AND measurement_id=%s AND sample_index IS NULL",
-                               (project_id, sensor, level, condition, measurement))
+                               (sensor, level, condition, measurement))
         for row in rows:
-            cursor.execute(sql, (project_id, *row, condition, measurement))
+            cursor.execute(sql, (*row, condition, measurement))
         connection.commit()
         return {"project_id": project_id, "work_condition_id": condition, "measurement_id": measurement,
                 "row_count": len(rows), "sensor_count": len({row[0] for row in rows})}
@@ -90,8 +88,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-id", type=int, required=True)
     parser.add_argument("--csv", required=True)
-    parser.add_argument("--work-condition-id")
-    parser.add_argument("--measurement-id")
+    parser.add_argument("--work-condition-id", type=int, default=0)
+    parser.add_argument("--measurement-id", type=int)
     parser.add_argument("--update-existing", action="store_true")
     args = parser.parse_args()
     try:

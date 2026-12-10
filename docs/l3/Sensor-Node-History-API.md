@@ -97,7 +97,8 @@ TXT 导入数据按原始记录序号排列，横轴来自 `extra_json.test_load
 | 字段 | 含义 |
 | --- | --- |
 | id | 自增主键 |
-| project_id | 工程 ID，BIGINT |
+| measurement_id | 测量 ID，BIGINT，原 project_id 的含义 |
+| work_condition_id | 工况 ID，BIGINT；历史未指定时为 0 |
 | sensor | 传感器名称 |
 | load_level | 加载级，VARCHAR(100)，保留字符串值 |
 | sample_index | TXT 原始记录序号，从 0 开始；旧 CSV 记录为空 |
@@ -147,3 +148,9 @@ python -m pytest tests/test_sensor_node_history_abaqus.py -q
 ```
 
 集成测试验证多个 step/frame、旋转局部张量坐标、斜向应变投影和 `E→LE` 回退。
+
+### 测量 ID / 工况 ID 结构迁移
+
+先停止写入，在业务数据库执行 `tools/migrate_test_load_level_measurement.sql`，再启动更新后的服务。脚本备份原表，移除 project_id，将其值迁移至 measurement_id；两个 ID 字段均为 BIGINT。冲突或越界值会阻止迁移。
+
+请求的 measurement_id、work_condition_id 使用 JSON 整数。project_id 仅用于兼容接口参数及工程文件目录；省略 measurement_id 时使用 project_id，省略 work_condition_id 时使用 0。TXT 导入按测量 ID + 工况 ID 替换数据，不影响其他工况。

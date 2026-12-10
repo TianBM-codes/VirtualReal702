@@ -1,3 +1,4 @@
+from .load_level_scope import scope_ids, import_metadata
 """Align explicitly selected SimRight states to ordered test records."""
 import math
 import json
@@ -402,7 +403,7 @@ def save_calculate_result_to_db(result, sensor_id):
         connection.close()
 
 
-def get_test_curve(sensor_id, measure_id, sensor_name):
+def get_test_curve(sensor_id, measure_id, sensor_name, work_condition_id=0):
     sql = f"SELECT measuring_point_name FROM `t_measuring_point_info` where id={sensor_id};"
     print(sql)
     try:
@@ -417,7 +418,7 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
 
     # print(f"sensor_name:{sensor_name}")
     wrapper_sensor_name = '"' + str(sensor_name) + '"'
-    sql = f"SELECT load_level, reading_value FROM t_py_test_load_level_data where project_id={measure_id} and sensor={wrapper_sensor_name};"
+    sql = f"SELECT load_level, reading_value FROM t_py_test_load_level_data where measurement_id={measure_id} and work_condition_id={work_condition_id} and sensor={wrapper_sensor_name};"
     print(sql)
     try:
         conn = get_connection()
@@ -450,8 +451,8 @@ def get_test_curve(sensor_id, measure_id, sensor_name):
     return res
 
 
-def get_table_content(odb_load_case, measure_id):
-    sql = f"SELECT sensor,count(*) FROM `t_py_test_load_level_data` where project_id={measure_id} GROUP BY sensor limit 1;"
+def get_table_content(odb_load_case, measure_id, work_condition_id=0):
+    sql = f"SELECT sensor,count(*) FROM `t_py_test_load_level_data` where measurement_id={measure_id} and work_condition_id={work_condition_id} GROUP BY sensor limit 1;"
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -475,9 +476,9 @@ def get_table_content(odb_load_case, measure_id):
     except Exception as e:
         print(e)
     json_data = json.loads(extra_json[0])
-    axis_rows = json_data["test_load_level_import"]["axis_rows"]
+    axis_rows = import_metadata(json_data, work_condition_id, measure_id)["axis_rows"]
     wrapper_sensor_name = '"' + str(sensor_name) + '"'
-    sql = f"SELECT load_level, reading_value FROM `db_test_simu_real_test`.`t_py_test_load_level_data` where project_id={measure_id} and sensor={wrapper_sensor_name};"
+    sql = f"SELECT load_level, reading_value FROM `t_py_test_load_level_data` where measurement_id={measure_id} and work_condition_id={work_condition_id} and sensor={wrapper_sensor_name};"
     print(sql)
     try:
         conn = get_connection()
@@ -507,6 +508,7 @@ def get_table_content(odb_load_case, measure_id):
 
 def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors=None, steps=None, shell_layer="bottom",
                                             work_condition_id=None, measurement_id=None, use_simright=False):
+    work_condition_id, measurement_id = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     sensors = sensors or []
     if len({sensor["name"] for sensor in sensors}) != len(sensors):
         raise ValidationError("测点名称不能重复")
@@ -520,7 +522,7 @@ def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors
         for sensor in sensors:
             sensor_id = int(sensor['name'])
             sensor_name, pair_node = get_node_id_by_sensor_name(sensor_id, work_condition_id)
-            sensor_iter_res = get_test_curve(sensor_id, measure_id, sensor_name)
+            sensor_iter_res = get_test_curve(sensor_id, measure_id, sensor_name, work_condition_id)
             if sensor_iter_res is None:
                 continue
             if len(res) == 0:
@@ -586,7 +588,7 @@ def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors
         measure_id = measurement_id
         odb_path = get_result_path(work_condition_id)
         odb_load_case = get_load_cases(odb_path)
-        res = get_table_content(odb_load_case, measure_id)
+        res = get_table_content(odb_load_case, measure_id, work_condition_id)
 
     print(f"load level curves:{res}")
     return res

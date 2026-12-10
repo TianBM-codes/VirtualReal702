@@ -13,9 +13,8 @@ logger = logging.getLogger(__name__)
 CREATE_TEST_LOAD_LEVEL_DATA_TABLE_SQL = """
     CREATE TABLE IF NOT EXISTS t_py_test_load_level_data (
         id BIGINT NOT NULL AUTO_INCREMENT,
-        project_id BIGINT NOT NULL COMMENT '工程ID',
-        work_condition_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '工况ID，空字符串兼容历史数据',
-        measurement_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '测量ID，空字符串兼容历史数据',
+        work_condition_id BIGINT NOT NULL DEFAULT 0 COMMENT '工况ID，0为历史未指定工况',
+        measurement_id BIGINT NOT NULL COMMENT '测量ID，原project_id',
         sensor VARCHAR(100) NOT NULL COMMENT '传感器名称',
         load_level VARCHAR(100) NOT NULL COMMENT '加载级，曲线横坐标',
         sample_index INT NULL COMMENT 'TXT原始记录序号，从0开始',
@@ -1146,15 +1145,13 @@ def ensure_tables_exist():
 def ensure_test_load_level_schema(cursor):
     """Use string load levels without business uniqueness constraints."""
     cursor.execute(CREATE_TEST_LOAD_LEVEL_DATA_TABLE_SQL)
-    for column, definition in (
-        ("work_condition_id", "work_condition_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '工况ID'"),
-        ("measurement_id", "measurement_id VARCHAR(100) NOT NULL DEFAULT '' COMMENT '测量ID'"),
-        ("sample_index", "sample_index INT NULL COMMENT 'TXT原始记录序号，从0开始'"),
-    ):
-        cursor.execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s "
-                       "AND TABLE_NAME=%s AND COLUMN_NAME=%s", (DB_CONFIG["database"], "t_py_test_load_level_data", column))
-        if cursor.fetchone() is None:
-            cursor.execute("ALTER TABLE t_py_test_load_level_data ADD COLUMN " + definition)
+    # Both dictionary and tuple cursors are used by import and startup.
+    cursor.execute("SHOW COLUMNS FROM t_py_test_load_level_data")
+    columns = {row["Field"] if isinstance(row, dict) else row[0]:
+               row["Type"] if isinstance(row, dict) else row[1] for row in cursor.fetchall()}
+    if "project_id" in columns or any(not columns.get(name, "").lower().startswith("bigint")
+                                      for name in ("measurement_id", "work_condition_id")):
+        raise RuntimeError("Run tools/migrate_test_load_level_measurement.sql before starting the updated service")
     for name in ("uk_project_sensor_level", "uk_project_sensor_sample"):
         cursor.execute("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=%s "
                        "AND TABLE_NAME=%s AND INDEX_NAME=%s LIMIT 1",

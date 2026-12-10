@@ -80,7 +80,8 @@ def prepare_import(local_path, source, axis_label=None, unit=None, ignore_last_r
     return metadata, rows
 
 
-def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ignore_last_reading=False):
+def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ignore_last_reading=False, work_condition_id=None, measurement_id=None):
+    condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     folder = Path(resolve_project_workspace(project_id)) / "test_data" / "load_level" / uuid4().hex
     folder.mkdir(parents=True, exist_ok=False)
     local_path = materialize_source_file(file_path, str(folder), dest_name="source.txt")
@@ -91,14 +92,20 @@ def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ig
         ensure_test_load_level_schema(cursor)
         connection.commit()  # MySQL DDL is outside the replacement transaction.
         cursor.execute("INSERT INTO t_mt_py_project_config (pid) VALUES (%s) ON DUPLICATE KEY UPDATE pid=VALUES(pid)",
-                       (project_id,))
-        cursor.execute("SELECT pid,extra_json FROM t_mt_py_project_config WHERE pid=%s FOR UPDATE", (project_id,))
-        cursor.fetchall()
-        cursor.execute("DELETE FROM t_py_test_load_level_data WHERE project_id=%s", (project_id,))
+                       (measurement,))
+        cursor.execute("SELECT pid,extra_json FROM t_mt_py_project_config WHERE pid=%s FOR UPDATE", (measurement,))
+        configs = cursor.fetchall()
+        extra = decode_json(configs[0]["extra_json"]) if configs else {}
+        cursor.execute("DELETE FROM t_py_test_load_level_data WHERE measurement_id=%s AND work_condition_id=%s", (measurement, condition))
         cursor.executemany("""INSERT INTO t_py_test_load_level_data
-            (project_id,sensor,sample_index,load_level,reading_value,unit,remark)
-            VALUES (%s,%s,%s,%s,%s,%s,'TXT import')""", [(project_id, *row) for row in rows])
-        upsert_project_config(project_id, extra_json={"test_load_level_import": metadata}, cursor=cursor)
+            (measurement_id,work_condition_id,sensor,sample_index,load_level,reading_value,unit,remark)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,'TXT import')""", [(measurement, condition, *row) for row in rows])
+        imports = extra.get("test_load_level_imports", {})
+        imports.setdefault(str(condition), {})[str(measurement)] = metadata
+        payload = {"test_load_level_imports": imports}
+        if condition == 0:
+            payload["test_load_level_import"] = metadata
+        upsert_project_config(measurement, extra_json=payload, cursor=cursor)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -106,21 +113,22 @@ def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ig
     finally:
         cursor.close()
         connection.close()
-    return {"project_id": project_id, "sensor_count": len(metadata["sensor_names"]),
+    return {"project_id": project_id, "measurement_id": measurement, "work_condition_id": condition, "sensor_count": len(metadata["sensor_names"]),
             "sample_count": metadata["sample_count"], "row_count": len(rows), "metadata": metadata}
 
 
-def load_test_data(project_id):
+def load_test_data(project_id, work_condition_id=None, measurement_id=None):
+    condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     connection = get_connection()
     cursor = connection.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT extra_json FROM t_mt_py_project_config WHERE pid=%s", (project_id,))
+        cursor.execute("SELECT extra_json FROM t_mt_py_project_config WHERE pid=%s", (measurement,))
         row = cursor.fetchone()
-        metadata = decode_json(row["extra_json"]).get("test_load_level_import") if row else None
+        metadata = import_metadata(decode_json(row["extra_json"]), condition, measurement) if row else None
         if not metadata:
             raise NotFoundError("工程尚未导入试验 TXT", {"project_id": project_id})
         cursor.execute("""SELECT sensor,sample_index,reading_value FROM t_py_test_load_level_data
-            WHERE project_id=%s ORDER BY sensor,sample_index,id""", (project_id,))
+            WHERE measurement_id=%s AND work_condition_id=%s ORDER BY sensor,sample_index,id""", (measurement, condition))
         readings = {name: [None] * metadata["sample_count"] for name in metadata["sensor_names"]}
         seen = set()
         for record in cursor.fetchall():

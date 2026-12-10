@@ -8,21 +8,21 @@ from .load_level_scope import scope_ids, import_metadata
 
 
 def get_sensor_curve(project_id, sensor, work_condition_id=None, measurement_id=None):
-    condition, measurement = scope_ids(work_condition_id, measurement_id)
+    condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     connection = get_connection()
     cursor = connection.cursor(dictionary=True)
     try:
         cursor.execute("""SELECT load_level, sample_index, reading_value, unit
             FROM t_py_test_load_level_data
-            WHERE project_id = %s AND sensor = %s AND work_condition_id = %s AND measurement_id = %s
+            WHERE sensor = %s AND work_condition_id = %s AND measurement_id = %s
             ORDER BY sample_index, id""",
-                       (project_id, sensor, condition, measurement))
+                       (sensor, condition, measurement))
         rows = cursor.fetchall()
         axis_label, axis = None, None
         if any(row.get("sample_index") is not None for row in rows):
             if any(row.get("sample_index") is None for row in rows):
                 raise ValidationError("该测点混有 CSV 和 TXT 记录，请重新导入")
-            cursor.execute("SELECT extra_json FROM t_mt_py_project_config WHERE pid=%s", (project_id,))
+            cursor.execute("SELECT extra_json FROM t_mt_py_project_config WHERE pid=%s", (measurement,))
             config = cursor.fetchone()
             extra = config["extra_json"] if config else {}
             extra = json.loads(extra) if isinstance(extra, str) else (extra or {})

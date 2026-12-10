@@ -42,8 +42,8 @@ class SensorNodeHistoryRequest(BaseModel):
 class SensorCurveRequest(BaseModel):
     project_id: int
     sensor: str = Field(min_length=1)
-    work_condition_id: Optional[str] = Field(default=None, strict=True, max_length=100)
-    measurement_id: Optional[str] = Field(default=None, strict=True, max_length=100)
+    work_condition_id: Optional[int] = Field(default=None, strict=True, ge=0, le=9223372036854775807)
+    measurement_id: Optional[int] = Field(default=None, strict=True, gt=0, le=9223372036854775807)
 
     @model_validator(mode="after")
     def validate_sensor(self):

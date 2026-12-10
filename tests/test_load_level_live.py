@@ -53,7 +53,7 @@ def test_http_download_mysql_and_simright_protocol(monkeypatch, tmp_path):
         connection.commit()
         q.execute("SELECT pid FROM t_mt_py_project_config WHERE pid=%s", (project_id,))
         assert q.fetchone() is None, "Choose an unused integration-test project ID"
-        q.execute("SELECT id FROM t_py_test_load_level_data WHERE project_id=%s", (project_id,))
+        q.execute("SELECT id FROM t_py_test_load_level_data WHERE measurement_id=%s", (project_id,))
         assert q.fetchone() is None
         connection.rollback()
         # Suppress commits ONLY within this test. Read/write through the same
@@ -83,11 +83,11 @@ def test_http_download_mysql_and_simright_protocol(monkeypatch, tmp_path):
         # Same project and sensor, independent scopes and different TXT axes.
         scoped_path = make_txt(tmp_path / "scoped.txt", axes={"Level": [2, 3]},
                                gauges={"UP": [20, 30, 999]})
-        imports.import_test_load_level(project_id, str(scoped_path), work_condition_id="001", measurement_id="m-1")
-        imports.import_test_load_level(project_id, str(scoped_path), work_condition_id="002", measurement_id="m-1")
+        imports.import_test_load_level(project_id, str(scoped_path), work_condition_id=1, measurement_id=2026102199)
+        imports.import_test_load_level(project_id, str(scoped_path), work_condition_id=2, measurement_id=2026102199)
         scoped_path = make_txt(tmp_path / "updated.txt", axes={"Level": [4, 5]},
                                gauges={"UP": [40, 50, 999]})
-        imports.import_test_load_level(project_id, str(scoped_path), work_condition_id="001", measurement_id="m-1")
+        imports.import_test_load_level(project_id, str(scoped_path), work_condition_id=1, measurement_id=2026102199)
         assert curves.get_sensor_curve(project_id, "UP", "001", "m-1")["data"][0]["data"] == [["4", 40.], ["5", 50.]]
         assert curves.get_sensor_curve(project_id, "UP", "002", "m-1")["data"][0]["data"] == [["2", 20.], ["3", 30.]]
         assert curves.get_sensor_curve(project_id, "UP")["summary"]["point_count"] == 3
@@ -95,13 +95,12 @@ def test_http_download_mysql_and_simright_protocol(monkeypatch, tmp_path):
         scoped_meta, scoped_readings = imports.load_test_data(project_id, "001", "m-1")
         assert scoped_meta["sample_count"] == 2 and scoped_readings["UP"] == [40., 50.]
         selected = comparison.get_simright_test_load_level_comparison(project_id, example_mode=False,
-            work_condition_id="001", measurement_id="m-1", sensors=[{"name": "UP"}], steps=[42, None])
+            work_condition_id=1, measurement_id=2026102199, sensors=[{"name": "UP"}], steps=[42, None])
         assert selected["curves"][0]["data"] == [["4", 40.], ["5", 50.]]
         q.execute("""INSERT INTO t_py_test_load_level_data
-            (project_id,sensor,load_level,reading_value) VALUES (%s,'LEGACY',0,1)""", (project_id,))
-        with pytest.raises(IntegrityError):
-            q.execute("""INSERT INTO t_py_test_load_level_data
-                (project_id,sensor,load_level,reading_value) VALUES (%s,'LEGACY',0,2)""", (project_id,))
+            (measurement_id,sensor,load_level,reading_value) VALUES (%s,'LEGACY',0,1)""", (project_id,))
+        q.execute("""INSERT INTO t_py_test_load_level_data
+            (measurement_id,sensor,load_level,reading_value) VALUES (%s,'LEGACY',0,2)""", (project_id,))
     finally:
         connection.rollback()
         q.close()
