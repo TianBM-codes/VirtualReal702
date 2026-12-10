@@ -430,7 +430,7 @@ def get_test_curve(sensor_id, measure_id, sensor_name, work_condition_id=0):
         conn.close()
     except Exception as e:
         print(e)
-    lines = np.asarray(lines, dtype=float)
+    lines = np.asarray(lines)
     if len(lines) == 0:
         res = {}
         res['curves'] = []
@@ -444,7 +444,7 @@ def get_test_curve(sensor_id, measure_id, sensor_name, work_condition_id=0):
     sensor_value = lines[:, 1].tolist()
     res['curves'] = []
     xaxis = [str(ii) for ii in step]
-    points = [[xaxis[ii], sensor_value[ii]] for ii in range(len(xaxis))]
+    points = [[xaxis[ii], float(sensor_value[ii])] for ii in range(len(xaxis))]
     res['curves'].append({"label": sensor_name, "xaxis": xaxis, "data": points, "is_calculated": False})
 
     print("===========curves===========")
