@@ -1,3 +1,4 @@
+from typing import Optional
 """Import measured load-level readings from CSV into the configured MySQL DB.
 
 python tools/import_test_load_levels.py --project-id 2026101601 --csv readings.csv
@@ -55,7 +56,7 @@ def read_rows(path):
     return rows
 
 
-def store_rows(project_id, rows, update_existing=False, work_condition_id=None, measurement_id=None):
+def store_rows(project_id, rows, update_existing=False, work_condition_id: Optional[str] = None, measurement_id: Optional[str] = None):
     condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     connection = get_connection()
     cursor = connection.cursor()
@@ -88,8 +89,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-id", type=int, required=True)
     parser.add_argument("--csv", required=True)
-    parser.add_argument("--work-condition-id", type=int, default=0)
-    parser.add_argument("--measurement-id", type=int)
+    parser.add_argument("--work-condition-id", default="0")
+    parser.add_argument("--measurement-id")
     parser.add_argument("--update-existing", action="store_true")
     args = parser.parse_args()
     try:

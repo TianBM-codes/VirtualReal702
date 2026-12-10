@@ -138,7 +138,7 @@ def test_route_and_request(monkeypatch):
     body = SensorCurveRequest(project_id=7, sensor=" SG1 ", work_condition_id=1, measurement_id=2)
     result = asyncio.run(test_data.get_sensor_load_level_curve_api(object(), body))
     assert result["data"] == {"project_id": 7, "sensor": "SG1", "data": [],
-                              "work_condition_id": 1, "measurement_id": 2}
+                              "work_condition_id": "1", "measurement_id": "2"}
     app = FastAPI()
     app.include_router(test_data.router)
     assert "/get/sensor_load_level_curve" in app.openapi()["paths"]

@@ -1,3 +1,4 @@
+from .load_level_id_types import WorkConditionId, MeasurementId
 import math
 from typing import Dict, List, Literal, Optional, Union
 
@@ -7,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 class ImportTestLoadLevelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project_id: int = Field(gt=0, le=9223372036854775807)
-    work_condition_id: Optional[int] = Field(default=None, strict=True, ge=0, le=9223372036854775807)
-    measurement_id: Optional[int] = Field(default=None, strict=True, gt=0, le=9223372036854775807)
+    work_condition_id: Optional[WorkConditionId] = None
+    measurement_id: Optional[MeasurementId] = None
     file_path: str = Field(min_length=1)
     axis_label: Optional[str] = None
     unit: Optional[str] = Field(default=None, max_length=32)
@@ -64,8 +65,8 @@ class SimrightSensorBinding(BaseModel):
 class SimrightLoadLevelComparisonRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project_id: int = Field(gt=0, le=9223372036854775807)
-    work_condition_id: Optional[int] = Field(default=None, strict=True, ge=0, le=9223372036854775807)
-    measurement_id: Optional[int] = Field(default=None, strict=True, gt=0, le=9223372036854775807)
+    work_condition_id: Optional[WorkConditionId] = None
+    measurement_id: Optional[MeasurementId] = None
     axis_label: Optional[str] = None
     sensors: Optional[List[SimrightSensorName]] = None
     steps: Optional[List[Union[int, str, None]]] = None

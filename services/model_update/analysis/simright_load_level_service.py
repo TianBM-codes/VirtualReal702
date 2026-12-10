@@ -1,3 +1,4 @@
+from typing import Optional
 from .load_level_scope import scope_ids, import_metadata
 """Align explicitly selected SimRight states to ordered test records."""
 import math
@@ -507,7 +508,7 @@ def get_table_content(odb_load_case, measure_id, work_condition_id=0):
 
 
 def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors=None, steps=None, shell_layer="bottom",
-                                            work_condition_id=None, measurement_id=None, use_simright=False):
+                                            work_condition_id: Optional[str] = None, measurement_id: Optional[str] = None, use_simright=False):
     work_condition_id, measurement_id = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     sensors = sensors or []
     if len({sensor["name"] for sensor in sensors}) != len(sensors):

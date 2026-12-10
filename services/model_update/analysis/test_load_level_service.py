@@ -1,3 +1,4 @@
+from typing import Optional
 """Download, parse and atomically replace a project's fixed-width test data."""
 from datetime import datetime, timezone
 import hashlib
@@ -80,7 +81,7 @@ def prepare_import(local_path, source, axis_label=None, unit=None, ignore_last_r
     return metadata, rows
 
 
-def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ignore_last_reading=False, work_condition_id=None, measurement_id=None):
+def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ignore_last_reading=False, work_condition_id: Optional[str] = None, measurement_id: Optional[str] = None):
     condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     folder = Path(resolve_project_workspace(project_id)) / "test_data" / "load_level" / uuid4().hex
     folder.mkdir(parents=True, exist_ok=False)
@@ -117,7 +118,7 @@ def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ig
             "sample_count": metadata["sample_count"], "row_count": len(rows), "metadata": metadata}
 
 
-def load_test_data(project_id, work_condition_id=None, measurement_id=None):
+def load_test_data(project_id, work_condition_id: Optional[str] = None, measurement_id: Optional[str] = None):
     condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     connection = get_connection()
     cursor = connection.cursor(dictionary=True)

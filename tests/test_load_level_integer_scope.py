@@ -36,7 +36,7 @@ def test_txt_import_uses_measurement_and_condition(monkeypatch, tmp_path):
     monkeypatch.setattr(service, "prepare_import", lambda *a: ({"sensor_names": ["A"], "sample_count": 1}, [("A", 0, "stage A", 2.0, "MPa")]))
     saved = []
     monkeypatch.setattr(service, "upsert_project_config", lambda pid, **kw: saved.append((pid, kw)))
-    result = service.import_test_load_level(7, "source.txt", measurement_id=100, work_condition_id=9)
+    result = service.import_test_load_level(7, "source.txt", measurement_id="100", work_condition_id="9")
     delete = next(item for item in cursor.executed if item[0].startswith("DELETE"))
     assert delete[1] == (100, 9)
     assert "project_id" not in delete[0]
@@ -50,3 +50,18 @@ def test_bigint_scope_boundaries():
     assert scope_ids(2147483648, 9223372036854775807) == (2147483648, 9223372036854775807)
     with pytest.raises(ValueError):
         scope_ids(9223372036854775808, 1)
+
+
+@pytest.mark.parametrize("model_name", ["ImportTestLoadLevelRequest", "SimrightLoadLevelComparisonRequest", "SensorCurveRequest"])
+def test_request_string_ids(model_name):
+    from webapi import models, load_level_models
+    cls = getattr(models, model_name, None) or getattr(load_level_models, model_name)
+    extra = {"file_path": "source.txt"} if model_name == "ImportTestLoadLevelRequest" else ({"sensor": "A"} if model_name == "SensorCurveRequest" else {})
+    for condition, measurement in [("001", "9223372036854775807"), (1, 100)]:
+        request = cls(project_id=7, work_condition_id=condition, measurement_id=measurement, **extra)
+        assert isinstance(request.work_condition_id, str)
+        assert isinstance(request.measurement_id, str)
+        assert scope_ids(request.work_condition_id, request.measurement_id) == (int(condition), int(measurement))
+    for invalid in [True, "abc", "1.5", "9223372036854775808"]:
+        with pytest.raises(ValueError):
+            cls(project_id=7, measurement_id=invalid, **extra)

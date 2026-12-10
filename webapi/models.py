@@ -1,3 +1,4 @@
+from .load_level_id_types import WorkConditionId, MeasurementId
 from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field, model_validator
@@ -42,8 +43,8 @@ class SensorNodeHistoryRequest(BaseModel):
 class SensorCurveRequest(BaseModel):
     project_id: int
     sensor: str = Field(min_length=1)
-    work_condition_id: Optional[int] = Field(default=None, strict=True, ge=0, le=9223372036854775807)
-    measurement_id: Optional[int] = Field(default=None, strict=True, gt=0, le=9223372036854775807)
+    work_condition_id: Optional[WorkConditionId] = None
+    measurement_id: Optional[MeasurementId] = None
 
     @model_validator(mode="after")
     def validate_sensor(self):

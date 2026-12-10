@@ -1,3 +1,4 @@
+from typing import Optional
 """Measured curves from the dedicated load-level test-data table."""
 import math
 import json
@@ -7,7 +8,7 @@ from src.l3.core.errors import ValidationError
 from .load_level_scope import scope_ids, import_metadata
 
 
-def get_sensor_curve(project_id, sensor, work_condition_id=None, measurement_id=None):
+def get_sensor_curve(project_id, sensor, work_condition_id: Optional[str] = None, measurement_id: Optional[str] = None):
     condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
     connection = get_connection()
     cursor = connection.cursor(dictionary=True)

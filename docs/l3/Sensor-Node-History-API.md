@@ -153,4 +153,4 @@ python -m pytest tests/test_sensor_node_history_abaqus.py -q
 
 先停止写入，在业务数据库执行 `tools/migrate_test_load_level_measurement.sql`，再启动更新后的服务。脚本备份原表，移除 project_id，将其值迁移至 measurement_id；两个 ID 字段均为 BIGINT。冲突或越界值会阻止迁移。
 
-请求的 measurement_id、work_condition_id 使用 JSON 整数。project_id 仅用于兼容接口参数及工程文件目录；省略 measurement_id 时使用 project_id，省略 work_condition_id 时使用 0。TXT 导入按测量 ID + 工况 ID 替换数据，不影响其他工况。
+请求的 measurement_id、work_condition_id 使用字符串（也兼容 JSON 整数，入口统一为字符串），业务层读入后转为 Python int，数据库使用 BIGINT。project_id 仅用于兼容接口参数及工程文件目录；省略 measurement_id 时使用 project_id，省略 work_condition_id 时使用 0。TXT 导入按测量 ID + 工况 ID 替换数据，不影响其他工况。
