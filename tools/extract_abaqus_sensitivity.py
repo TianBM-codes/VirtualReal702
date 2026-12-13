@@ -10,13 +10,9 @@ from abaqusConstants import NODAL
 from odbAccess import openOdb
 
 
-def nodal_arrays(field, instance_name):
+def nodal_arrays(blocks, instance_name):
     labels, values = [], []
-    for block in field.bulkDataBlocks:
-        if str(block.position) != str(NODAL):
-            continue
-        if block.instance is None or block.instance.name != instance_name:
-            continue
+    for block in blocks:
         try:
             data = np.asarray(block.data, dtype=np.float32)
         except Exception:
@@ -78,8 +74,12 @@ def extract(request, output_dir):
             progress("Extracting field {}/{}: {}".format(field_index + 1, len(names), name))
             field = frame.fieldOutputs[name]
             blocks = []
+            by_instance = {}
+            for block in field.bulkDataBlocks:
+                if str(block.position) == str(NODAL) and block.instance is not None:
+                    by_instance.setdefault(block.instance.name, []).append(block)
             for instance_index, instance in enumerate(request["instances"]):
-                arrays = nodal_arrays(field, instance)
+                arrays = nodal_arrays(by_instance.get(instance, ()), instance)
                 if arrays is None:
                     continue
                 labels, data = arrays

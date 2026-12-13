@@ -11,12 +11,12 @@ import logging
 import time
 from typing import Optional, Tuple
 
+import h5py
 import numpy as np
 
 from ..core.errors import NotFoundError, ValidationError
 from ..infra.l3be import build as l3be_build
-from src.l1.manifest_schema import canon_instance
-from . import cache_store
+from . import cache_store, elset_views
 from . import color_service
 from .mesh_edge_service import _surface_h5, edge_source, instance_unique_edges
 
@@ -91,25 +91,32 @@ def region_mesh_edges(idx, instance: str, scheme: str,
     两个端点都属于区域渲染顶点的边保留（四边形单元显示为四边形，不显示三角剖分对角线）。
     """
     key = mesh_edges_key(idx, instance, scheme, region)
+    if scheme == "elset":
+        packed = _packed_edges(idx, instance, key, region, "mesh")
+        if packed is not None:
+            return packed
     hit = _cached(idx.workspace, key)
     if hit is not None:
         return hit
     arrays = _region_arrays(idx, instance, scheme, region)
     if arrays is None:
         return None
-    face_mask, render_indices, vtx_node_row, coords_global = arrays
+    coords_global = arrays[3]
+    edges = instance_unique_edges(idx.workspace, instance, len(coords_global))
+    if edges is None:
+        return None
+    filtered = _filter_edges(arrays, edges)
+    return _store(idx.workspace, key, _edge_payload(coords_global, filtered), len(filtered))
 
+
+def _filter_edges(arrays, edge_nodes):
+    face_mask, render_indices, vtx_node_row, coords_global = arrays
     node_in_region = np.zeros(len(coords_global), dtype=bool)
     node_in_region[vtx_node_row[render_indices[face_mask]]] = True
 
-    edge_nodes = instance_unique_edges(idx.workspace, instance, len(coords_global))
-    if edge_nodes is None:
-        return None
-
     # 边表已去重且有序，筛选后与原 np.unique(np.sort(...), axis=0) 结果一致
     edge_mask = node_in_region[edge_nodes[:, 0]] & node_in_region[edge_nodes[:, 1]]
-    filtered = edge_nodes[edge_mask]
-    return _store(idx.workspace, key, _edge_payload(coords_global, filtered), len(filtered))
+    return edge_nodes[edge_mask]
 
 
 def region_outline(idx, instance: str, scheme: str,
@@ -120,12 +127,21 @@ def region_outline(idx, instance: str, scheme: str,
     子三角形属于同一区域，对角线出现两次。
     """
     key = outline_key(idx, instance, scheme, region)
+    if scheme == "elset":
+        packed = _packed_edges(idx, instance, key, region, "outline")
+        if packed is not None:
+            return packed
     hit = _cached(idx.workspace, key)
     if hit is not None:
         return hit
     arrays = _region_arrays(idx, instance, scheme, region)
     if arrays is None:
         return None
+    boundary = _boundary(arrays)
+    return _store(idx.workspace, key, _edge_payload(arrays[3], boundary), len(boundary))
+
+
+def _boundary(arrays):
     face_mask, render_indices, vtx_node_row, coords_global = arrays
 
     region_tris = render_indices[face_mask]          # [Rf_reg, 3] vertex indices
@@ -154,14 +170,75 @@ def region_outline(idx, instance: str, scheme: str,
         (boundary_packed // N_nodes).astype(np.int32),
         (boundary_packed %  N_nodes).astype(np.int32),
     ], axis=1)   # [E_boundary, 2]  — node row pairs
-    return _store(idx.workspace, key, _edge_payload(coords_global, boundary_edges),
-                  len(boundary_edges))
+    return boundary_edges
 
 
-# ─── 导入时预热 ───────────────────────────────────────────────────────────────
+def _elset_records(idx, inst, names):
+    # Resolve the costly per-face geometry -> element label mapping once per instance.
+    etypes = idx.source_elem_etype[inst]
+    rows = idx.render_source_elem_row[inst]
+    labels = np.full(len(rows), -1, dtype=np.int64)
+    types, inv = color_service._etype_groups(etypes)
+    with h5py.File(color_service._geom_h5_path(idx, inst), "r") as f:
+        elements = {et: g["labels"][:] for et, g in f.get("elements", {}).items() if "labels" in g}
+        all_labels = np.concatenate(list(elements.values())) if elements else np.empty(0, dtype=np.int64)
+        all_labels.sort()
+        for i, et in enumerate(types):
+            ds = elements.get(et)
+            if ds is not None:
+                mask = inv == i
+                labels[mask] = ds[rows[mask]]
+    palette = color_service._build_global_color_map(idx, "elset")
+    coords = idx.coords_global.get(inst)
+    edges = instance_unique_edges(idx.workspace, inst, len(coords)) if coords is not None else None
+    for local in names:
+        name = f"{inst}.{local}"
+        try:
+            _, pairs = color_service._elset_labels(idx, inst, [name])
+        except (ValidationError, NotFoundError):
+            continue
+        members = np.unique(pairs[0][1])
+        faces = np.isin(labels, members)
+        n = int(faces.sum())
+        count = int((np.searchsorted(all_labels, members, "right") -
+                     np.searchsorted(all_labels, members, "left")).sum())
+        vals, colors, face, elem = [], [], [], []
+        if n:
+            vals.append(name)
+            colors.append(palette.get(local, color_service._GREY))
+            face.append(n)
+            elem.append(count)
+        if n < len(rows):
+            vals.append("other")
+            colors.append(color_service._GREY)
+            face.append(len(rows) - n)
+            elem.append(len(all_labels) - count)
+        base = dict(vals=vals, titles=vals, colors=colors, face=face, elem=elem)
+        mesh = outline = None
+        if n and coords is not None and inst in idx.render_indices and inst in idx.vtx_node_row:
+            arrays = faces, idx.render_indices[inst], idx.vtx_node_row[inst], coords
+            if edges is not None:
+                mesh = _filter_edges(arrays, edges)
+            outline = _boundary(arrays)
+        yield name, base, faces, mesh, outline
+
+
+def _packed_edges(idx, instance, key, region, kind):
+    if key is None or not cache_store.disk_enabled():
+        return None
+    hit = cache_store.mem_get(key)
+    if hit is not None:
+        return hit
+    edges = elset_views.lookup(idx, instance, key[1], region, kind)
+    if edges is None:
+        return None
+    result = _edge_payload(idx.coords_global[instance], edges), len(edges), True
+    cache_store.mem_put(key, result)
+    return result
+
 
 def warm_color_views(idx, strict: bool = False) -> dict:
-    """预计算每个实例 × 着色方案（含每个单元集合单选）的着色包、图例与图例条目，
+    """每个实例只打包本地集合的面索引、图例和边索引。其余方案预计算着色包、图例与图例条目，
     以及每个区域的单元边线 / 外轮廓。已在磁盘上的大条目只检查存在、不重读。
 
     请求本身就会报参数错误的组合（ValidationError / NotFoundError，例如集合
@@ -197,43 +274,37 @@ def warm_color_views(idx, strict: bool = False) -> dict:
             stats["skipped"] += 1
             logger.exception("color views %s %s failed", kind, args[1:])
 
-    try:
-        all_schemes = color_service.get_all_schemes(idx)
-    except Exception:
-        if strict:
-            raise
-        all_schemes = {"schemes": ["etype"], "elsets": []}
-    elsets = all_schemes["elsets"] if "elset" in all_schemes["schemes"] else []
-    known = set(idx.source_elem_etype.keys())
-
     for inst in sorted(idx.source_elem_etype.keys()):
         etype_arr    = idx.source_elem_etype.get(inst)
         elem_row_arr = idx.render_source_elem_row.get(inst)
         if etype_arr is None or elem_row_arr is None:
             continue
         try:
-            schemes = [sc for sc in color_service.get_schemes(idx, inst)["schemes"] if sc != "elset"]
+            info = color_service.get_schemes(idx, inst)
+            schemes = [sc for sc in info["schemes"] if sc != "elset"]
+            names = info["elsets"]
+            if names and cache_store.disk_enabled():
+                view = color_service.view_key(idx, inst, "elset", [names[0]])
+                count = elset_views.prepare(idx, inst, view, _elset_records(idx, inst, names))
+                for kind in ("color_code", "legend", "legend_entries", "region_mesh_edges", "region_outline"):
+                    stats[kind] += count
+                stats["skipped"] += len(names) - count
         except Exception:
             if strict:
                 raise
+            logger.exception("ELSET preparation failed for %s", inst)
             schemes = ["etype"]
-        # 前端把同一份 set_names 广播给所有实例：每个实例都会收到每个集合
-        combos = [(sc, None) for sc in schemes] + [("elset", [sn]) for sn in elsets]
-        for scheme, sets in combos:
+        for scheme in schemes:
+            sets = None
             _run("color_code", color_service.color_code_payload_key(idx, inst, scheme, sets),
                  color_service.color_code_payload, idx, inst, scheme, sets)
             _run("legend", None, color_service.get_legend, idx, inst, scheme, sets)
             _run("legend_entries", None, color_service.get_legend_entries, idx, inst, scheme, sets)
-            if scheme == "elset":
-                owner, _ = color_service._split_instance_prefix(sets[0], known)
-                # 别的实例的集合在本实例上是空区域，请求时直接返回空，不必预算
-                regions = sets if owner in (None, canon_instance(inst)) else []
-            else:
-                try:
-                    _, regions = color_service._face_codes(
-                        idx, inst, scheme, None, etype_arr, elem_row_arr)
-                except (ValidationError, NotFoundError):
-                    regions = []
+            try:
+                _, regions = color_service._face_codes(
+                    idx, inst, scheme, None, etype_arr, elem_row_arr)
+            except (ValidationError, NotFoundError):
+                regions = []
             for region in regions:
                 _run("region_mesh_edges", mesh_edges_key(idx, inst, scheme, region),
                      region_mesh_edges, idx, inst, scheme, region)

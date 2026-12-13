@@ -39,9 +39,7 @@ def build(sections: List[Tuple[str, np.ndarray]]) -> bytes:
     for _, arr in sections:
         offsets.append(cursor)
         cursor = _align8(cursor + arr.nbytes)
-    total_size = cursor
-
-    buf = bytearray(total_size)
+    buf = bytearray(payload_offset)
 
     # Fixed Header (40 bytes)
     struct.pack_into(
@@ -68,9 +66,11 @@ def build(sections: List[Tuple[str, np.ndarray]]) -> bytes:
             0,
         )
 
-    # Section Payloads
-    for (_, arr), offset in zip(sections, offsets):
-        raw = np.ascontiguousarray(arr).tobytes()
-        buf[offset: offset + len(raw)] = raw
-
-    return bytes(buf)
+    # Join directly into the immutable response. Avoid three full-sized copies
+    # when expanding a compact selection into millions of float32 RGB triples.
+    parts = [buf]
+    for _, arr in sections:
+        if arr.nbytes:
+            parts.append(memoryview(np.ascontiguousarray(arr)).cast("B"))
+            parts.append(bytes(_align8(arr.nbytes) - arr.nbytes))
+    return b"".join(parts)

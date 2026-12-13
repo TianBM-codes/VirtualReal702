@@ -12,6 +12,7 @@ L3 统一结果缓存（内存层 + 工作区磁盘层）。
 磁盘层（每个工作区一份，重启不丢、多 worker 共享）：
   <workspace>/l3_cache/
     model/                  只依赖模型几何的条目（着色分类、单元边线……）
+      views/<sha1>.pack     单实例的集合面索引、边索引和图例
       arrays/<sha1>.npz
       json/<sha1>.json
     groups/<result_group>/  依赖结果文件的条目，按结果组分目录便于整组清理
@@ -281,13 +282,13 @@ def _atomic_write(path: str, write_fn) -> bool:
             write_fn(fh)
         os.replace(tmp, path)
         return True
-    except OSError:
+    except Exception as exc:
         logger.warning("l3 cache: write failed for %s", path, exc_info=True)
         try:
             os.remove(tmp)
         except OSError:
             pass
-        if _required_entries.get() is not None:
+        if not isinstance(exc, OSError) or _required_entries.get() is not None:
             raise
         return False
 

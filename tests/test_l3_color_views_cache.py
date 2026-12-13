@@ -304,3 +304,69 @@ def test_warm_color_views_second_run_reads_nothing(tmp_path, monkeypatch):
     second = R.warm_color_views(idx, strict=True)
     first.pop("seconds"), second.pop("seconds")
     assert second == first
+
+@pytest.mark.parametrize("indexed", [False, True])
+def test_packed_selection_matches_direct_and_does_not_grow(tmp_path, monkeypatch, indexed):
+    idx = _build(tmp_path)
+    if indexed:
+        idx.vtx_tri_idx[INST] = np.array([5, 0, 0, 3, 2, 1, 4], dtype=np.int32)
+    names = ["PA-1.SETA", "PA-1.SETB"]
+    monkeypatch.setattr(C, "get_schemes", lambda *a: {"schemes": ["elset"], "elsets": ["SETA", "SETB"]})
+    with cache_store.require_persistent_cache():
+        R.warm_color_views(idx, strict=True)
+    root = tmp_path / "ws/l3_cache/model"
+    files = [p for p in root.rglob("*") if p.is_file()]
+    assert len(files) == 1 and files[0].suffix == ".pack"
+    for name in names:
+        ManifestRepo(idx.workspace).set_legend_overrides(INST, "elset", [
+            {"legend_key": name, "display_name": "custom", "color_r": 0.1,
+             "color_g": 0.2, "color_b": 0.3}])
+        for fn in (C.color_code_payload, C.get_legend, C.get_legend_entries,
+                   R.region_mesh_edges, R.region_outline):
+            args = (idx, INST, "elset", name if fn in (R.region_mesh_edges, R.region_outline) else [name])
+            ref = _uncached(monkeypatch, fn, *args)
+            cache_store.clear_memory()
+            idx.legend_scan_cache.clear()
+            with monkeypatch.context() as m:
+                m.setattr(h5py, "File", _boom)
+                got = fn(*args)
+                if isinstance(ref, tuple):
+                    assert got[-1] is True and got[:-1] == ref[:-1]
+                else:
+                    assert got == ref
+    assert [p for p in root.rglob("*") if p.is_file()] == files
+
+
+def test_pack_corruption_falls_back_and_rebuilds(tmp_path, monkeypatch):
+    idx = _build(tmp_path)
+    monkeypatch.setattr(C, "get_schemes", lambda *a: {"schemes": ["elset"], "elsets": ["SETA"]})
+    R.warm_color_views(idx, strict=True)
+    path, = (tmp_path / "ws/l3_cache/model/views").glob("*.pack")
+    args = (idx, INST, "elset", ["PA-1.SETA"])
+    expected = _uncached(monkeypatch, C.color_code_payload, *args)[0]
+    path.write_bytes(b"bad")
+    assert C.color_code_payload(*args) == (expected, False)
+    R.warm_color_views(idx, strict=True)
+    cache_store.clear_memory()
+    assert C.color_code_payload(*args) == (expected, True)
+
+
+def test_packed_multiselect_preserves_first_match_and_foreign_background(tmp_path, monkeypatch):
+    idx = _build(tmp_path)
+    with h5py.File(os.path.join(idx.workspace, "l1", "sets", "sets.h5"), "a") as f:
+        f["element_sets/PA-1/OVERLAP"] = [2, 3]
+    R.warm_color_views(idx, strict=True)
+    idx.source_elem_etype["FOREIGN"] = idx.source_elem_etype[INST]
+    for names in (["PA-1.OVERLAP", "PA-1.SETA"], ["PA-1.SETA", "PA-1.OVERLAP"],
+                  ["FOREIGN.X", "PA-1.SETA"], ["FOREIGN.X"]):
+        args = (idx, INST, "elset", names)
+        cache_store.clear_memory()
+        reference = _uncached(monkeypatch, C.get_color_code, *args)
+        with monkeypatch.context() as m:
+            m.setattr(C, "_codes_from_elsets", _boom)
+            result = C.color_code_payload(*args)[0]
+        from src.l3.infra.l3be import build
+        import json
+        assert result == build([("color_per_vertex", reference[0]),
+                                ("legend", np.frombuffer(json.dumps(reference[1]).encode(), np.uint8))])
+    assert C.color_code_payload(idx, INST, "elset", ["FOREIGN.Y"])[1]

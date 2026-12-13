@@ -87,14 +87,22 @@ def test_job_runner_uses_dedicated_import_only_when_explicitly_requested(monkeyp
     source.touch()
     calls = []
     monkeypatch.setattr(job_runner, "_log_job", lambda *args, **kwargs: None)
-    monkeypatch.setattr(job_runner, "_update_result_group_status",
-                        lambda *args, **kwargs: calls.append(args[2]))
+    from src.l3.infra.registry_repo import RegistryRepo
+    repo = RegistryRepo(str(tmp_path / "registry.db"))
+    repo.create_project("1", str(tmp_path), source_type="inp")
+    repo.update_project_geom_status("1", "ready")
+    repo.create_result_group("1", "sensitivity_batch_1", "DSA", "model.odb",
+                             str(source), "model.odb", "model.odb", None)
+    monkeypatch.setattr(job_runner, "REGISTRY_DB", repo.db_path)
+    monkeypatch.setattr(job_runner, "_prepare_registered",
+                        lambda *a, **kw: pytest.fail("raw DSA must skip display precomputation"))
     monkeypatch.setattr(importer, "import_abaqus_sensitivity",
                         lambda **kwargs: calls.append("dedicated") or {})
     assert job_runner._run_result_group(
         "1", "sensitivity_batch_1", str(source),
         json.dumps({"extractor": "abaqus_sensitivity"}), str(tmp_path))
-    assert calls == ["dedicated", "ready"]
+    assert calls == ["dedicated"]
+    assert repo.list_result_groups("1")[0]["status"] == "ready"
 
     class GenericRoute(Exception):
         pass
@@ -107,4 +115,4 @@ def test_job_runner_uses_dedicated_import_only_when_explicitly_requested(monkeyp
     monkeypatch.setattr(job_runner, "_odb_field_list", generic_options)
     with pytest.raises(GenericRoute):
         job_runner._run_result_group("1", "uploaded_odb", str(source), "{}", str(tmp_path))
-    assert calls == ["dedicated", "ready"]
+    assert calls == ["dedicated"]

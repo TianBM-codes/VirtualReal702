@@ -25,7 +25,7 @@ from ..core.errors import NotFoundError, NotReadyError, ValidationError
 from ..core.state import ModelIndex
 from ..infra.l3be import build as l3be_build
 from src.l1.manifest_schema import canon_instance
-from . import cache_store
+from . import cache_store, elset_views
 
 # ---------------------------------------------------------------------------
 # Colour palette  (qualitative, 16 entries)
@@ -403,22 +403,85 @@ def color_code_payload(
     """→ (L3BE 响应包 color_per_vertex + legend, 是否命中缓存)。
 
     颜色数组与顶点数同长（241 万节点模型约 116 MB），每次现拼约 0.6 s；
-    只依赖几何与改色/改名 → 整包存盘（model 桶），导入时预算（region_edge_service.warm_color_views）。
+    集合从预计算索引还原，整包只进内存 LRU。其他方案沿用磁盘整包。
     """
     if not idx.is_render_ready:
         raise NotReadyError(f"ODB '{idx.odb_id}' render data not loaded")
     key = color_code_payload_key(idx, instance, scheme, set_names)
-    if key is not None:
+    packed = False
+    if key is not None and scheme == "elset" and cache_store.enabled():
+        cached = cache_store.mem_get(key)
+        if cached is not None:
+            return cached, True
+        instance = canon_instance(instance)
+        local = key[1][4]
+        if not local:
+            # Every off-instance broadcast has the same background and legend.
+            n = len(idx.source_elem_etype[instance])
+            base = {"vals": ["other"] if n else [], "colors": [_GREY] if n else []}
+            legend = _packed_legend(base, json.loads(key[2]))
+            colors = _selection_colors(np.zeros(n, dtype=np.uint8), legend, idx.vtx_tri_idx.get(instance))
+            packed = True
+        elif len(local) == 1:
+            selection = elset_views.lookup(idx, instance, key[1], local[0], "faces")
+            if selection is not None:
+                packed = True
+                base, mask = selection
+                legend = _packed_legend(base, json.loads(key[2]))
+                colors = _selection_colors(mask, legend, idx.vtx_tri_idx.get(instance))
+    if not packed and key is not None:
+        # Existing workspaces may still have legacy RGB packets.
         cached = cache_store.payload_get(idx.workspace, cache_store.MODEL_BUCKET, key)
         if cached is not None:
             return cached, True
-    colors, legend = get_color_code(idx, instance, scheme, set_names)
+    if not packed:
+        colors, legend = get_color_code(idx, instance, scheme, set_names)
     legend_bytes = np.frombuffer(json.dumps(legend).encode("utf-8"), dtype=np.uint8)
     payload = l3be_build([("color_per_vertex", colors), ("legend", legend_bytes)])
     if key is not None:
-        cache_store.json_put(idx.workspace, cache_store.MODEL_BUCKET, key + ("legend",), legend)
-        cache_store.payload_put(idx.workspace, cache_store.MODEL_BUCKET, key, payload)
-    return payload, False
+        if scheme == "elset":
+            cache_store.mem_put(key, payload)
+        else:
+            cache_store.payload_put(idx.workspace, cache_store.MODEL_BUCKET, key, payload)
+        if not packed:
+            cache_store.json_put(idx.workspace, cache_store.MODEL_BUCKET, key + ("legend",), legend)
+    return payload, packed and bool(key[1][4])
+
+
+def _selection_colors(mask, legend, vtx):
+    # Single selection: fill the dominant RGB in bulk, patch the minority.
+    size = len(vtx) if vtx is not None else len(mask) * 3
+    if not size:
+        return np.empty((0, 3), dtype=np.float32)
+    palette = np.array([(e["r"], e["g"], e["b"]) for e in legend], dtype=np.float32)
+    background = int(len(legend) == 2 and np.count_nonzero(mask) * 2 < len(mask))
+    colors = np.frombuffer(bytearray(palette[background].tobytes()) * size,
+                           dtype=np.float32).reshape(-1, 3)
+    if len(legend) == 2:
+        selected = mask if background else 1 - mask
+        if vtx is None:
+            colors.reshape(-1, 3, 3)[np.flatnonzero(selected)] = palette[1 - background]
+        else:
+            colors[np.flatnonzero(selected[vtx])] = palette[1 - background]
+    return colors
+
+
+def _packed_base(idx, instance, view):
+    if len(view[4]) == 1:
+        return elset_views.lookup(idx, instance, view, view[4][0], "legend")
+
+
+def _packed_legend(base, overrides):
+    return [_legend_item(i, val, rgb, overrides)
+            for i, (val, rgb) in enumerate(zip(base["vals"], base["colors"]))]
+
+
+def _legend_item(i, val, auto_rgb, overrides):
+    ov = overrides.get(val, {})
+    rgb = (ov["color_r"], ov["color_g"], ov["color_b"]) if ov.get("color_r") is not None else auto_rgb
+    return {"id": i, "legend_key": val or "(none)",
+            "name": ov.get("display_name") or val or "(none)",
+            "r": rgb[0], "g": rgb[1], "b": rgb[2]}
 
 
 def get_legend(
@@ -451,6 +514,10 @@ def get_legend(
     # 着色包命中后不再顺带算出分类，图例单独现算要 1.5 s 左右（1440w）
     key = color_code_payload_key(idx, instance, scheme, set_names)
     if key is not None:
+        if scheme == "elset":
+            base = _packed_base(idx, instance, key[1])
+            if base is not None:
+                return _packed_legend(base, json.loads(key[2]))
         hit = cache_store.json_get(idx.workspace, cache_store.MODEL_BUCKET, key + ("legend",))
         if hit is not cache_store.MISS:
             return hit
@@ -681,24 +748,7 @@ def _labels_from_elsets(
         *_codes_from_elsets(idx, instance, etype_arr, elem_row_arr, set_names))
 
 
-def _codes_from_elsets(
-    idx: ModelIndex,
-    instance: str,
-    etype_arr: np.ndarray,
-    elem_row_arr: np.ndarray,
-    set_names: List[str],
-) -> Tuple[np.ndarray, List[str]]:
-    """
-    Return per-face label: the first matching set name if the element belongs
-    to any of *set_names*, else "other".  Priority = order of set_names.
-
-    *set_names* may be ``INSTANCE.setname`` qualified. Entries belonging to a
-    *different* instance contribute nothing here (and never raise "not found"):
-    every instance receives the full broadcast list and just picks out its own.
-    The label kept for a matching face is the *original* (possibly qualified)
-    name, so the caller's palette ordering over set_names stays consistent across
-    instances.
-    """
+def _elset_labels(idx, instance, set_names):
     from ..infra.manifest_repo import ManifestRepo
     sets_h5 = os.path.join(idx.workspace, "l1", "sets", "sets.h5")
     geom_h5 = ManifestRepo(idx.workspace).get_geom_path(instance) or \
@@ -770,10 +820,33 @@ def _codes_from_elsets(
         raise ValidationError(
             f"Set(s) not found: {still_missing}", {"set_names": still_missing}
         )
-    set_label_arrays: List[Tuple[str, np.ndarray]] = [
+    return geom_h5, [
         (sn, slabels_dict[sn]) for sn in set_names if sn in slabels_dict
     ]
 
+
+def _codes_from_elsets(
+    idx: ModelIndex,
+    instance: str,
+    etype_arr: np.ndarray,
+    elem_row_arr: np.ndarray,
+    set_names: List[str],
+) -> Tuple[np.ndarray, List[str]]:
+    """
+    Return per-face label: the first matching set name if the element belongs
+    to any of *set_names*, else "other".  Priority = order of set_names.
+
+    *set_names* may be ``INSTANCE.setname`` qualified. Entries belonging to a
+    *different* instance contribute nothing here (and never raise "not found"):
+    every instance receives the full broadcast list and just picks out its own.
+    The label kept for a matching face is the *original* (possibly qualified)
+    name, so the caller's palette ordering over set_names stays consistent across
+    instances.
+    """
+    if all(_split_instance_prefix(sn, idx.source_elem_etype)[0] not in (None, instance)
+           for sn in set_names):
+        return np.zeros(len(etype_arr), dtype=np.int32), ["other"]
+    geom_h5, set_label_arrays = _elset_labels(idx, instance, set_names)
     Rf         = len(etype_arr)
     # face_set[i] = index into set_names + 1 (0 = "other")
     face_set   = np.zeros(Rf, dtype=np.int32)
@@ -1032,8 +1105,13 @@ def _codes_key(idx: ModelIndex, instance: str, scheme: str,
     ws = idx.workspace
     sets_sig = cache_store.file_sig(os.path.join(ws, "l1", "sets", "sets.h5")) \
         if scheme == "elset" else None
+    # All broadcast selections owned by other instances share one grey view.
+    local_sets = ()
+    if scheme == "elset" and set_names:
+        local_sets = tuple(sn for sn in set_names
+                           if _split_instance_prefix(sn, idx.source_elem_etype)[0] in (None, instance))
     return ("color_codes", ws, instance, scheme,
-            tuple(set_names) if scheme == "elset" else (),
+            local_sets,
             cache_store.render_sig(ws, instance),
             cache_store.file_sig(_geom_h5_path(idx, instance)), sets_sig,
             n_faces,
@@ -1096,7 +1174,17 @@ def _face_codes(
         attr_name = "material_name" if scheme == "material" else "section_type"
         codes, vals = _codes_from_elem_attr(idx, instance, etype_arr, elem_row_arr, attr_name)
     else:
-        codes, vals = _codes_from_elsets(idx, instance, etype_arr, elem_row_arr, set_names)
+        # Reuse single-set face indices for multi-select, preserving first-match
+        # priority. Fall back as a unit for bare names or incomplete packs.
+        local = key[4]
+        codes = np.zeros(len(etype_arr), dtype=np.int32)
+        vals = ["other", *local]
+        for i in reversed(range(len(local))):
+            selection = elset_views.lookup(idx, instance, key, local[i], "faces")
+            if selection is None:
+                codes, vals = _codes_from_elsets(idx, instance, etype_arr, elem_row_arr, set_names)
+                break
+            codes[selection[1].view(np.bool_)] = i + 1
 
     codes, vals = _compact_codes(codes, vals)
     codes.setflags(write=False)
@@ -1179,16 +1267,7 @@ def _compute_labels_and_legend(
             # keyed by bare set name, so strip the prefix for the lookup.
             ckey = _split_instance_prefix(val, known)[1] if scheme == "elset" else val
             auto_rgb = global_colors.get(ckey, _GREY)
-        ov  = overrides.get(val, {})
-        rgb = (ov["color_r"], ov["color_g"], ov["color_b"]) if ov.get("color_r") is not None else auto_rgb
-        legend.append({
-            "id":         i,
-            "legend_key": val or "(none)",
-            "name":       ov.get("display_name") or val or "(none)",
-            "r":          rgb[0],
-            "g":          rgb[1],
-            "b":          rgb[2],
-        })
+        legend.append(_legend_item(i, val, auto_rgb, overrides))
 
     return face_ids, legend
 
@@ -1490,6 +1569,10 @@ def _legend_entries_base(
     _check_scheme(scheme, set_names)
     key = ("legend_entries_base_v1",
            _codes_key(idx, instance, scheme, set_names, len(etype_arr)))
+    if scheme == "elset":
+        base = _packed_base(idx, instance, key[1])
+        if base is not None:
+            return base
     hit = cache_store.small_get(key)
     if hit is not cache_store.MISS:
         return hit

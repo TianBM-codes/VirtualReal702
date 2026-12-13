@@ -1570,8 +1570,9 @@ def _claim_pending_result_group() -> tuple:
 
 
 def _update_result_group_status(project_id: str, result_group: str,
-                                 status: str, error_message: str = None) -> None:
-    if status == "ready":
+                                 status: str, error_message: str = None, *,
+                                 prepare_views: bool = True) -> None:
+    if status == "ready" and prepare_views:
         _log_job(project_id, "step", "基础解析和高级索引完成，开始全量缓存准备", stage="cache_prepare", percent=95)
         try:
             _prepare_registered(_connect, DATA_ROOT, project_id, kind="group", result_group=result_group)
@@ -1828,7 +1829,9 @@ def _run_result_group(project_id: str, result_group: str,
                 run_command=lambda command: _run_streaming(command, project_id, "sensitivity_extract"),
             )
             logger.info("[%s] Dedicated sensitivity import: %s", label, stats)
-            _update_result_group_status(project_id, result_group, "ready")
+            # Raw DSA blocks feed the matrix and ELSET merge directly. The mesh
+            # is already ready and the final element fields render on demand.
+            _update_result_group_status(project_id, result_group, "ready", prepare_views=False)
             return True
         except Exception as exc:
             logger.exception("[%s] Dedicated sensitivity import failed", label)

@@ -120,3 +120,9 @@ def test_merge_dsa_fields_publishes_per_response_groups_and_parameter_type_field
         ("sensitivity_5_U_10_U1", "Sensitivity", "E", "external"),
         ("sensitivity_5_U_10_U1", "Sensitivity", "RHO", "external"),
     ]
+    output = workspace / "l1/results/sensitivity_5_U_10_U1"
+    with h5py.File(output / "external__Sensitivity__E.h5") as handle:
+        np.testing.assert_array_equal(
+            handle["ELEMENT_NODAL/PART-1-1/C3D4/data"][0, :, 0, 0],
+            [1.5, 1.5, np.nan],
+        )

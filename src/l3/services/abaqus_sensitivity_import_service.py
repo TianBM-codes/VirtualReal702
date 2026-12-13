@@ -49,6 +49,8 @@ def import_abaqus_sensitivity(*, odb_path, workspace, result_group, options, aba
             raise RuntimeError("Sensitivity extraction failed: " + tail[-4000:])
         extracted = time.monotonic()
         metadata = json.loads((Path(temporary) / "metadata.json").read_text(encoding="utf-8"))
+        if not metadata["fields"]:
+            raise ValueError("No sensitivity fields extracted")
         frame_metadata = [{
             "frame_idx": 0, "frame_value": metadata["frame_value"],
             "description": metadata["description"],
@@ -57,6 +59,8 @@ def import_abaqus_sensitivity(*, odb_path, workspace, result_group, options, aba
         target.mkdir(parents=True, exist_ok=True)
         write_analysis_log(f"ODB extraction finished elapsed_seconds={extracted - started:.3f}", "extract_complete")
         for field_index, field in enumerate(metadata["fields"]):
+            if not field["blocks"]:
+                raise ValueError(f"No nodal data for {field['name']}")
             write_analysis_log(f"Packing field {field_index + 1}/{len(metadata['fields'])}: {field['name']}", "pack")
             output = target / f"sensitivity_{field_index:04d}.h5"
             with h5py.File(output, "w") as handle:
@@ -66,6 +70,10 @@ def import_abaqus_sensitivity(*, odb_path, workspace, result_group, options, aba
                     instance = block["instance"]
                     labels = np.load(Path(temporary) / block["labels"], allow_pickle=False)
                     values = np.load(Path(temporary) / block["values"], allow_pickle=False)
+                    if (instance not in instances or labels.ndim != 1 or not len(labels)
+                            or values.shape != (len(labels), len(field["components"]))):
+                        raise ValueError(f"Invalid nodal data for {field['name']}/{instance}")
+                    block["n_entities"] = len(labels)
                     group = handle.create_group(f"NODAL/{instance}")
                     group.create_dataset("labels", data=labels)
                     group.create_dataset("data", data=values[None], compression="gzip", compression_opts=1)
@@ -78,12 +86,12 @@ def import_abaqus_sensitivity(*, odb_path, workspace, result_group, options, aba
                     components=field["components"], positions=["NODAL"],
                     instance_name=block["instance"], position="NODAL", frames=frame_metadata,
                 )
-                labels = np.load(Path(temporary) / block["labels"], allow_pickle=False)
-                with manifest._get_conn() as connection:
+            with manifest._get_conn() as connection:
+                for block in field["blocks"]:
                     connection.execute(
                         "UPDATE result_blocks SET h5_path=?, label_path=?, n_entities=? "
                         "WHERE result_group=? AND step_name=? AND field_name=? AND instance_name=?",
-                        (f"/NODAL/{block['instance']}", f"/NODAL/{block['instance']}/labels", len(labels), result_group,
+                        (f"/NODAL/{block['instance']}", f"/NODAL/{block['instance']}/labels", block["n_entities"], result_group,
                          metadata["step"], field["name"], block["instance"]),
                     )
         with manifest._get_conn() as connection:
