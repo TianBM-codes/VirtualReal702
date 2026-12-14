@@ -147,36 +147,26 @@ def test_close_rolls_back_and_releases_slot_even_on_driver_error():
 
 
 def test_config_keeps_mysql_default_and_uses_separate_dm_credentials(monkeypatch, tmp_path):
-    import json
-    import runpy
-    from pathlib import Path
+    from test_config_service_config import load_config
 
-    path = tmp_path / "service_config.json"
-    path.write_text(json.dumps({"DB_HOST": "mysql-host", "DB_PASSWORD": "mysql-secret",
-                                "DM_HOST": "dm-host", "DM_PASSWORD": "dm-secret",
-                                "DM_SCHEMA": "APP_SCHEMA"}), encoding="utf-8")
-    monkeypatch.setenv("CONFIG_FILE", str(path))
-    monkeypatch.delenv("DB_DIALECT", raising=False)
-    for key in ("DB_HOST", "DB_PASSWORD", "DM_HOST", "DM_PASSWORD", "DM_SCHEMA"):
-        monkeypatch.delenv(key, raising=False)
-    config = Path(__file__).resolve().parents[1] / "config.py"
-    result = runpy.run_path(str(config))
+    payload = {"DB_HOST": "mysql-host", "DB_PASSWORD": "mysql-secret",
+               "DM_HOST": "dm-host", "DM_PASSWORD": "dm-secret", "DM_SCHEMA": "APP_SCHEMA"}
+    monkeypatch.setenv("DB_DIALECT", "dm")
+    result = load_config(tmp_path, payload)
     assert result["DB_DIALECT"] == "mysql"
     assert result["DB_CONFIG"]["host"] == "mysql-host"
     assert result["DB_CONFIG"]["password"] == "mysql-secret"
 
-    monkeypatch.setenv("DB_DIALECT", "DM")
-    result = runpy.run_path(str(config))
+    payload["DB_DIALECT"] = "DM"
+    result = load_config(tmp_path, payload)
     assert result["DB_DIALECT"] == "dm"
     assert result["DB_CONFIG"]["host"] == "dm-host"
     assert result["DB_CONFIG"]["password"] == "dm-secret"
     assert result["DB_CONFIG"]["database"] == "APP_SCHEMA"
 
 
-def test_config_rejects_unknown_database_type(monkeypatch):
-    import runpy
-    from pathlib import Path
+def test_config_rejects_unknown_database_type(tmp_path):
+    from test_config_service_config import load_config
 
-    monkeypatch.setenv("DB_DIALECT", "dmm")
     with pytest.raises(ValueError, match="DB_DIALECT"):
-        runpy.run_path(str(Path(__file__).resolve().parents[1] / "config.py"))
+        load_config(tmp_path, {"DB_DIALECT": "dmm"})

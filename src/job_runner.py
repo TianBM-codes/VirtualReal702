@@ -8,7 +8,8 @@ thread (APP_EMBEDDED_RUNNER=1), so you only need to start uvicorn.
 Use this script only if you want to run the runner as a separate process
 (e.g., on a different machine, or when APP_EMBEDDED_RUNNER=0):
 
-    APP_EMBEDDED_RUNNER=0 uvicorn src.l3.main:app ...
+    # Set APP_EMBEDDED_RUNNER to "0" in service_config.json first.
+    uvicorn src.l3.main:app ...
     python src/job_runner.py
 
 Shares only registry.db with the L3 web service.
@@ -37,6 +38,8 @@ REPO_ROOT     = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.analysis_run_log import analysis_logged, analysis_timed
+
 from src.l3.services.readiness_service import prepare_registered as _prepare_registered
 from src.utils.file_fetch import (
     materialize_source_file,
@@ -55,29 +58,11 @@ INGEST_SCRIPT   = REPO_ROOT / "src" / "l2" / "ingest.py"
 
 # ── Config ─────────────────────────────────────────────────────────────────────
 
-def _load_service_config() -> dict:
-    """Read service_config.json from repo root (same logic as src/l3/core/config.py)."""
-    import json
-    candidates = [
-        os.getenv("CONFIG_FILE", ""),
-        os.path.join(os.getcwd(), "service_config.json"),
-        str(REPO_ROOT / "service_config.json"),
-    ]
-    for path in candidates:
-        if path and os.path.isfile(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-    return {}
+from config import _load_service_config, _cfg as _config_value
 
 
 def _cfg(cfg: dict, key: str, default: str) -> str:
-    """env var wins -> config file -> default."""
-    if key in os.environ:
-        return os.environ[key]
-    return str(cfg.get(key, default))
+    return str(_config_value(cfg, key, default))
 
 
 def _materialize_runner_source(source_path: str, workspace: str, source_file: str = None) -> str:
@@ -379,6 +364,7 @@ def _heartbeat_loop() -> None:
 
 # ── Subprocess helper ─────────────────────────────────────────────────────────
 
+@analysis_timed
 def _run_streaming(cmd: list, odb_id: str, label: str, cwd: str = None) -> tuple:
     """Run a subprocess, printing each output line as it arrives. Returns (returncode, stderr_tail)."""
     try:
@@ -722,6 +708,7 @@ def _claim_l2_pending_project() -> tuple:
         return row["project_id"], ws
 
 
+@analysis_logged("model_preprocess", workspace_arg="workspace")
 def _run_l2_rerun(project_id: str, workspace: str) -> None:
     """Run ingest.py for an L2 rerun request. Updates project geom_status when done."""
     logger.info("[%s] L2 rerun: ingest.py", project_id)
@@ -1522,6 +1509,7 @@ def _run_sipesc_unv_project(project_id: str, unv_path: str, workspace: str) -> b
     return True
 
 
+@analysis_logged("model_parse", workspace_arg="workspace")
 def _run_project(project_id: str, source_path: str, source_type: str, workspace: str) -> bool:
     if source_type == "odb":
         return _run_odb_project(project_id, source_path, workspace)
@@ -1770,6 +1758,7 @@ def _run_op2_result_group(project_id: str, result_group: str,
     return True
 
 
+@analysis_logged("result_parse", workspace_arg="workspace")
 def _run_result_group(project_id: str, result_group: str,
                       source_path: str, parse_options_json: str,
                       workspace: str) -> bool:
@@ -1964,6 +1953,7 @@ def _run_result_group(project_id: str, result_group: str,
 
 # ── Main job runner ───────────────────────────────────────────────────────────
 
+@analysis_logged("model_parse", workspace_arg="workspace")
 def _run_job(odb_id: str, odb_path: str, workspace: str) -> None:
     _current_odb_id[0] = odb_id
     try:

@@ -17,6 +17,7 @@ Usage:
     for d in model.diagnostics:
         print(d)
 """
+from src.analysis_run_log import analysis_timed
 from .parser   import InpParser
 from .resolver import resolve
 from .model    import (
@@ -27,6 +28,7 @@ from .model    import (
 from .diagnostics import Diagnostic
 
 
+@analysis_timed
 def parse_inp(filepath: str, resolve_refs: bool = True) -> InpModel:
     """
     Parse an Abaqus INP file and return a fully-resolved InpModel.

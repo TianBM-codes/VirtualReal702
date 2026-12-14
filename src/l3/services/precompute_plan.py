@@ -23,6 +23,7 @@ frame-colors（viewer 云图走 frame-scalars + 色带贴图）、raw-values 等
 已缓存的组合命中后立即返回，所以计划可以重复执行：中途退出后再次执行，
 已落盘的部分全部命中，只补算剩余项。
 """
+from src.analysis_run_log import analysis_timed
 import json
 import logging
 import os
@@ -127,6 +128,7 @@ def _frames_of(manifest: ManifestRepo, step: str, result_group) -> Tuple[int, ..
     return tuple(range(n)) if n > 0 else (0,)
 
 
+@analysis_timed
 def list_targets(manifest: ManifestRepo, *, result_group=None, group_only: bool = False,
                  default_instances=()) -> List[Target]:
     """从 manifest 枚举计划目标。缺 result_blocks 表的老库用 default_instances。"""
@@ -206,6 +208,7 @@ def count_calls(idx, targets: List[Target]) -> int:
     return total
 
 
+@analysis_timed
 def run_plan(reg, odb_id: str, idx, targets: List[Target], *, strict: bool,
              check: Optional[Callable[[], None]] = None,
              progress: Optional[Callable[[str, int], None]] = None) -> dict:
@@ -319,6 +322,7 @@ def _worker_cmd(odb_id: str, workspace: str) -> list:
     return [sys.executable, "-m", "src.l3.services.precompute_worker", odb_id, workspace]
 
 
+@analysis_timed
 def run_plan_parallel(odb_id: str, workspace: str, idx, targets: List[Target], *,
                       max_workers: int, entries: set,
                       progress: Optional[Callable[[str, int], None]] = None) -> dict:

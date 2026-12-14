@@ -1,16 +1,9 @@
-﻿from pathlib import Path
+import sys
 from typing import Optional
-from config import _load_service_config
+
+from config import _SERVICE_CONFIG
 
 from db import ensure_tables_exist, get_connection
-
-
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[3]
-
-
-def _service_config_path() -> Path:
-    return _repo_root() / "service_config.json"
 
 
 def resolve_abaqus_command(abaqus: Optional[str] = None) -> str:
@@ -18,7 +11,7 @@ def resolve_abaqus_command(abaqus: Optional[str] = None) -> str:
     if explicit:
         return explicit
 
-    payload = _load_service_config()
+    payload = _SERVICE_CONFIG
     return str(payload.get("APP_ABAQUS_CMD") or "abaqus").strip() or "abaqus"
 
 
@@ -27,7 +20,7 @@ def resolve_nastran_command(nastran: Optional[str] = None) -> str:
     if explicit:
         return explicit
 
-    payload = _load_service_config()
+    payload = _SERVICE_CONFIG
     return str(payload.get("NASTRAN") or "nastran").strip() or "nastran"
 
 
@@ -36,9 +29,14 @@ def resolve_bayesian_output_dir(output_dir: Optional[str] = None) -> Optional[st
     if explicit:
         return explicit
 
-    payload = _load_service_config()
+    payload = _SERVICE_CONFIG
     resolved = str(payload.get("APP_BAYESIAN_OUTPUT_DIR") or "").strip()
     return resolved or None
+
+
+def resolve_python_command() -> str:
+    """Python used for local conversion scripts, configured on the server."""
+    return str(_SERVICE_CONFIG.get("APP_PYTHON_CMD") or sys.executable).strip() or sys.executable
 
 
 def add_manual_parameter(

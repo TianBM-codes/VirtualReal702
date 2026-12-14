@@ -1,4 +1,4 @@
-from src.analysis_run_log import write_analysis_log
+from src.analysis_run_log import analysis_timed, write_analysis_log
 import json
 import os
 from pathlib import Path
@@ -27,6 +27,7 @@ def project_workspace_path(project_id: int) -> str:
     return str((Path(settings.data_root).expanduser().resolve() / project_key).resolve())
 
 
+@analysis_timed
 def submit_project_result_group_and_wait(
         *,
         project_id: int,

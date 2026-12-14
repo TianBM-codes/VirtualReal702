@@ -16,6 +16,7 @@ CREATE_TEST_LOAD_LEVEL_DATA_TABLE_SQL = """
         work_condition_id BIGINT NOT NULL DEFAULT 0 COMMENT '工况ID，0为历史未指定工况',
         measurement_id BIGINT NOT NULL COMMENT '测量ID，原project_id',
         sensor VARCHAR(100) NOT NULL COMMENT '传感器名称',
+        sensor_type VARCHAR(255) NOT NULL DEFAULT '' COMMENT '传感器类型',
         load_level VARCHAR(100) NOT NULL COMMENT '加载级，曲线横坐标',
         sample_index INT NULL COMMENT 'TXT原始记录序号，从0开始',
         reading_value DOUBLE NULL COMMENT '实测值，缺失时为NULL',
@@ -1152,6 +1153,9 @@ def ensure_test_load_level_schema(cursor):
     if "project_id" in columns or any(not columns.get(name, "").lower().startswith("bigint")
                                       for name in ("measurement_id", "work_condition_id")):
         raise RuntimeError("Run tools/migrate_test_load_level_measurement.sql before starting the updated service")
+    if "sensor_type" not in columns:
+        cursor.execute("ALTER TABLE t_py_test_load_level_data ADD COLUMN "
+                       "sensor_type VARCHAR(255) NOT NULL DEFAULT '' COMMENT '传感器类型'")
     for name in ("uk_project_sensor_level", "uk_project_sensor_sample"):
         cursor.execute("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=%s "
                        "AND TABLE_NAME=%s AND INDEX_NAME=%s LIMIT 1",

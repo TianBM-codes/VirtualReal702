@@ -1,3 +1,4 @@
+from src.analysis_run_log import analysis_timed
 from src.analysis_run_log import write_analysis_log
 """Import the small nodal payload of a DSA run into an existing project."""
 import json
@@ -12,6 +13,7 @@ import numpy as np
 from ..infra.manifest_repo import ManifestRepo
 
 
+@analysis_timed
 def import_abaqus_sensitivity(*, odb_path, workspace, result_group, options, abaqus, run_command):
     started = time.monotonic()
     manifest = ManifestRepo(workspace)

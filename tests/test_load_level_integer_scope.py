@@ -16,6 +16,16 @@ def test_metadata_scope_isolation():
     assert import_metadata(extra, 3, 100) == {}
 
 
+@pytest.mark.parametrize("header,expected", [("应力数据", "应力"), ("Strain", "Strain")])
+def test_sensor_type_and_string_level_from_txt(tmp_path, header, expected):
+    path = tmp_path / "sample.txt"
+    lines = [f"Test {header} Unit 2026.09.12 01:10:03", "-----",
+             f"{'Level':19}1", "Number Name", f"{1:6d}{'A':13}{2:15}"]
+    path.write_bytes("\r\n".join(lines).encode("gb18030"))
+    _, rows = service.prepare_import(path, str(path), unit="MPa", ignore_last_reading=False)
+    assert rows == [("A", 0, "1.0", 2.0, "MPa", expected)]
+
+
 def test_txt_import_uses_measurement_and_condition(monkeypatch, tmp_path):
     class Cursor:
         def __init__(self): self.executed = []
@@ -33,7 +43,7 @@ def test_txt_import_uses_measurement_and_condition(monkeypatch, tmp_path):
     monkeypatch.setattr(service, "ensure_test_load_level_schema", lambda q: None)
     monkeypatch.setattr(service, "resolve_project_workspace", lambda pid: str(tmp_path))
     monkeypatch.setattr(service, "materialize_source_file", lambda *a, **kw: "source.txt")
-    monkeypatch.setattr(service, "prepare_import", lambda *a: ({"sensor_names": ["A"], "sample_count": 1}, [("A", 0, "stage A", 2.0, "MPa")]))
+    monkeypatch.setattr(service, "prepare_import", lambda *a: ({"sensor_names": ["A"], "sample_count": 1}, [("A", 0, "stage A", 2.0, "MPa", "应力")]))
     saved = []
     monkeypatch.setattr(service, "upsert_project_config", lambda pid, **kw: saved.append((pid, kw)))
     result = service.import_test_load_level(7, "source.txt", measurement_id="100", work_condition_id="9")
@@ -41,7 +51,8 @@ def test_txt_import_uses_measurement_and_condition(monkeypatch, tmp_path):
     assert delete[1] == (100, 9)
     assert "project_id" not in delete[0]
     insert = next(item for item in cursor.executed if "TXT import" in item[0])
-    assert insert[1] == [(100, 9, "A", 0, "stage A", 2.0, "MPa")]
+    assert "sensor_type" in insert[0] and insert[0].count("%s") == 8
+    assert insert[1] == [(100, 9, "A", 0, "stage A", 2.0, "MPa", "应力")]
     assert saved[0][1]["extra_json"]["test_load_level_imports"]["8"]["100"]["keep"]
     assert result["measurement_id"] == 100 and result["work_condition_id"] == 9
 

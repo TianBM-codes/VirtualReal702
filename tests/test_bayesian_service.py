@@ -1846,3 +1846,29 @@ def test_sol200_modal_bayesian_prefers_metadata_source_bdf_for_initial_sol103(mo
     assert sol103_inputs
     assert Path(sol103_inputs[0]).resolve() == source_bdf.resolve()
     assert result["input_bdf"] == str(source_bdf.resolve())
+
+
+def test_shared_math_preserves_current_residual_and_scatter_validation():
+    from services.model_update.analysis import bayesian_math_service as math
+
+    np.testing.assert_allclose(
+        math.build_normalized_residual([10.0, -20.0], [8.0, -10.0]),
+        [[0.2], [-0.5]],
+    )
+    with pytest.raises(bayesian_service.ValidationError, match="must be > 0"):
+        math.bayesian_update_normalized(
+            p_current=[1.0], r_model=[2.0], r_target=[1.0], S_norm=[[1.0]],
+            p_scatter=[0.0], r_scatter=[0.1],
+        )
+
+
+def test_shared_math_reads_actual_inp_parameters_and_rejects_ragged_text(tmp_path):
+    from services.model_update.analysis import bayesian_math_service as math
+
+    inp = tmp_path / "model.inp"
+    inp.write_text("*PARAMETER\nP1=2.0, P2=3.0\n", encoding="utf-8")
+    np.testing.assert_allclose(math._parameter_values_from_inp(str(inp), ["P2", "P1"]), [3.0, 2.0])
+    text = tmp_path / "matrix.txt"
+    text.write_text("1 2\n3\n", encoding="utf-8")
+    with pytest.raises(bayesian_service.ValidationError, match="inconsistent column counts"):
+        math._read_text_matrix(str(text), row_start=1, row_count=2)

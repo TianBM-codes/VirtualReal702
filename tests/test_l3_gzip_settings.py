@@ -13,12 +13,12 @@ def test_gzip_level_default_file_and_environment(monkeypatch):
     monkeypatch.setattr(config, "_load_config_file", lambda: {"APP_GZIP_COMPRESSLEVEL": 6})
     assert config.Settings().gzip_compresslevel == 6
     monkeypatch.setenv("APP_GZIP_COMPRESSLEVEL", "3")
-    assert config.Settings().gzip_compresslevel == 3
+    assert config.Settings().gzip_compresslevel == 6
 
 
 @pytest.mark.parametrize("value", ["0", "10", "fast"])
 def test_gzip_level_rejects_invalid_values(monkeypatch, value):
-    monkeypatch.setenv("APP_GZIP_COMPRESSLEVEL", value)
+    monkeypatch.setattr(config, "_load_config_file", lambda: {"APP_GZIP_COMPRESSLEVEL": value})
     with pytest.raises(ValueError):
         config.Settings()
 

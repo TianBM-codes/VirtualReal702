@@ -4,7 +4,36 @@
 > 路由入口：`webapi/routers/sensitivity.py` → `POST /sensitivity/abaqus/run_and_store`
 > 兼容旧路径：`POST /sensitivity/run_and_store`
 
+## 维护约定（2026-12-06）
+
+- 系统配置统一读取程序根目录的 `service_config.json`，由 `config.py` 负责读取；L3 和后台 runner 共用这个读取入口。启动目录、`CONFIG_FILE` 和同名环境变量不再覆盖配置。配置文件错误时直接报告错误，不再悄悄使用另一份配置。
+- Abaqus 使用 `APP_ABAQUS_CMD`，Nastran 使用 `NASTRAN`，灵敏度转换脚本的 Python 使用 `APP_PYTHON_CMD`（空值表示服务当前的 Python）。这些路径由服务端配置，Web 请求不再定义 `abaqus`、`python3`、`nastran` 字段。旧请求中这些额外字段按请求模型默认规则忽略。修改配置后重启 Web 服务及独立 runner。
+- 三个灵敏度工作流共用 `_sensitivity_workflow_kwargs`：普通业务字段直接转发，只在这里处理 `input_inp_name`、输出目录及 `async_submit`。生成入口允许不传 INP，其他两个入口仍要求输入文件。
+- 模型修正的每次 Abaqus 迭代调用 `solver_service.run_abaqus_job`，复用输入检查、命令生成、求解前清理及进程执行；修正服务只负责后续结果解析和迭代处理。
+- 贝叶斯公式、散布校验、文本矩阵读取和 INP 参数回写统一在 `bayesian_math_service.py` 维护；`bayesian_service.py` 只导入并继续暴露原有函数名。保留主流程当前采用的残差公式 `(r_model - r_target) / abs(r_model)`，不再存在导入后又被同名函数覆盖的两套实现。
+- 参数曲线和响应曲线共用 `_get_stored_sensitivity_curves`，只在响应曲线中转置矩阵；表格直接按参数列读取，不再先构造整份转置矩阵。
+- 已保存的独立工具、历史实现和未调用文件均保留。内部函数的可选执行器参数仍保留供现有脚本调用，不作为 Web 请求参数。
+
 ---
+
+## 耗时日志排查（2026-12-06）
+
+日志自动开启，使用注册表中该项目的真实工作区路径，不随求解输出目录改变：
+
+```text
+<真实项目目录>/logs/<工作类型>/<时间戳_唯一编号>/analysis.log
+```
+
+工作类型包括 `model_parse`（模型解析）、`result_parse`（结果组解析）、`model_preprocess` / `model_precompute`（预处理和显示缓存准备）、`model_catalog` / `model_update_import`（修正数据导入）、`sensitivity`（灵敏度）、`bayesian`（模型修正）、`solver`（独立求解）。同一次流程的嵌套调用写入同一份日志；独立后台任务会在同一项目的 `logs` 下另建记录。
+
+- `[stage_start]`：阶段名称 `operation`、开始时间 `started_at`、相关文件、结果组或迭代序号。子进程阶段还记录 `label` 和执行命令。
+- `[stage_complete]` / `[stage_failed]`：开始和结束时间、`elapsed_seconds`（秒）；失败时记录错误类型、错误说明或子进程返回码，异常堆栈保留在同一日志中。
+- `stage_id` / `parent_stage_id` 用于对应父子步骤。父阶段耗时包含子阶段，不应把两者直接相加。
+- 求解器的完整标准输出和标准错误文件也在该次日志目录下，`solver_start` 中记录其路径。
+- 每条记录立即写入文件，运行中可以查看。若最后只有某阶段的 `stage_start`，说明该阶段尚未结束，或进程被外部终止；该情况下无法记录正常的结束耗时。
+- 返回字典的顶层工作流会附带 `analysis_log_path`。没有项目编号的独立工具使用其输出目录；没有输出目录则写入当前目录的 `analysis_logs`，不把日志放入将被重建的临时解析工作区。
+
+建议先看最后一个尚未完成的阶段，或者比较各个 `[stage_complete]` 的 `elapsed_seconds`，再查看对应子步骤或求解器输出。更新程序后需重启服务及独立 runner；无需修改 `service_config.json`。
 
 ## 一、三个公开入口函数
 

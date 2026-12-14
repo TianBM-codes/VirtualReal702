@@ -64,7 +64,7 @@ def prepare_import(local_path, source, axis_label=None, unit=None, ignore_last_r
                 "ignore_last_reading": ignore_last_reading})
         if ignore_last_reading:
             ignored[name] = raw[-1]
-        rows.extend((name, index, str(levels[index]), value, unit)
+        rows.extend((name, index, str(levels[index]), value, unit, parsed.gauge_type[name])
                     for index, value in enumerate(values))
     metadata = {"source_url_or_path": source, "local_path": str(local_path),
                 "sha256": hashlib.sha256(Path(local_path).read_bytes()).hexdigest(),
@@ -99,8 +99,8 @@ def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ig
         extra = decode_json(configs[0]["extra_json"]) if configs else {}
         cursor.execute("DELETE FROM t_py_test_load_level_data WHERE measurement_id=%s AND work_condition_id=%s", (measurement, condition))
         cursor.executemany("""INSERT INTO t_py_test_load_level_data
-            (measurement_id,work_condition_id,sensor,sample_index,load_level,reading_value,unit,remark)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,'TXT import')""", [(measurement, condition, *row) for row in rows])
+            (measurement_id,work_condition_id,sensor,sample_index,load_level,reading_value,unit,sensor_type,remark)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'TXT import')""", [(measurement, condition, *row) for row in rows])
         imports = extra.get("test_load_level_imports", {})
         imports.setdefault(str(condition), {})[str(measurement)] = metadata
         payload = {"test_load_level_imports": imports}

@@ -1,4 +1,5 @@
 """解析流水线的最终屏障：不依赖对外 ready，不使用自动预热的让路队列。"""
+from src.analysis_run_log import analysis_logged
 import gc
 import json
 import logging
@@ -23,6 +24,7 @@ class PreparationError(RuntimeError):
     pass
 
 
+@analysis_logged("model_precompute", workspace_arg="workspace")
 def prepare_workspace(odb_id: str, workspace: str, result_group=None,
                       *, group_only: bool = False, progress=None) -> None:
     """成功返回后才允许提交 ready；仅预计算有结果块的实例，不吞掉实际错误。

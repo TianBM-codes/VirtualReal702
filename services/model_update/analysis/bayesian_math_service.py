@@ -1,91 +1,160 @@
+"""Numerical updates and parameter-file editing used by the Bayesian workflow.
+
+The orchestration service re-exports these functions for existing callers.
+"""
+import os
+import re
+import shutil
+from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 
 import numpy as np
 
 from src.inp import parse_inp
 from src.l3.core.errors import ValidationError
+from . import solver_service as _solver
+
+_PARAMETER_ASSIGNMENT_RE = re.compile(r"^\s*([^=\s,]+)\s*=\s*(.+?)\s*$")
+_INCLUDE_INPUT_RE = re.compile(r"^\s*\*INCLUDE\s*,\s*INPUT\s*=\s*(.+?)\s*$", re.IGNORECASE)
+
+
+def _format_scalar(value: float) -> str:
+    return format(float(value), ".12g")
+
+
+def read_row_from_m_n(file_path: str, m: int, n: int) -> np.ndarray:
+    if int(m) < 1 or int(n) < 1:
+        raise ValidationError("m and n must be >= 1", {"m": m, "n": n})
+
+    path = _solver._abs_file(file_path, "file_path")
+    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        lines = handle.readlines()
+
+    if int(m) > len(lines):
+        raise ValidationError(
+            "row index exceeds file length",
+            {"file_path": str(path), "row": int(m), "line_count": len(lines)},
+        )
+
+    parts = lines[int(m) - 1].strip().split()
+    if int(n) > len(parts):
+        raise ValidationError(
+            "column index exceeds row length",
+            {"file_path": str(path), "row": int(m), "column": int(n), "column_count": len(parts)},
+        )
+
+    try:
+        values = [float(token) for token in parts[int(n) - 1:]]
+    except ValueError as exc:
+        raise ValidationError(
+            "failed to parse numeric values from the selected text row",
+            {"file_path": str(path), "row": int(m), "column": int(n)},
+        ) from exc
+    return np.asarray(values, dtype=np.float64).reshape(-1, 1)
 
 
 def _read_text_matrix(file_path: str, row_start: int, row_count: int, col_start: int = 1) -> np.ndarray:
-    values = []
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as handle:
-        lines = handle.readlines()
-    for row_index in range(int(row_start) - 1, int(row_start) - 1 + int(row_count)):
-        if row_index < 0 or row_index >= len(lines):
-            raise ValueError(f"row {row_index + 1} out of range for {file_path}")
-        stripped = lines[row_index].strip()
-        if not stripped:
-            values.append([])
-            continue
-        tokens = stripped.split()
-        start_idx = max(int(col_start) - 1, 0)
-        values.append([float(token) for token in tokens[start_idx:]])
-    return np.asarray(values, dtype=np.float64)
+    if int(row_count) <= 0:
+        raise ValidationError("row_count must be > 0", {"row_count": row_count})
+    rows = []
+    expected_cols = None
+    for offset in range(int(row_count)):
+        row = read_row_from_m_n(file_path, int(row_start) + offset, int(col_start)).reshape(-1)
+        if expected_cols is None:
+            expected_cols = len(row)
+        elif len(row) != expected_cols:
+            raise ValidationError(
+                "text matrix rows have inconsistent column counts",
+                {
+                    "file_path": os.path.abspath(file_path),
+                    "row_start": int(row_start),
+                    "row_count": int(row_count),
+                    "expected_cols": expected_cols,
+                    "actual_cols": len(row),
+                    "row": int(row_start) + offset,
+                },
+            )
+        rows.append(row)
+    return np.vstack(rows)
 
 
 def _read_text_row_vector(file_path: str, row: int, col_start: int = 1) -> np.ndarray:
-    return _read_text_matrix(file_path, row_start=row, row_count=1, col_start=col_start).reshape(-1)
+    return read_row_from_m_n(file_path, int(row), int(col_start)).reshape(-1)
 
 
 def _parameter_values_from_inp(input_inp: str, parameter_names: Sequence[str]) -> np.ndarray:
     model = parse_inp(input_inp)
-    lookup = {str(item.name): float(item.value) for item in model.parameters}
     values = []
+    missing = []
     for name in parameter_names:
-        if str(name) not in lookup:
-            raise ValidationError(
-                "parameter name was not found in the input file",
-                {"input_inp": input_inp, "parameter_name": str(name)},
-            )
-        values.append(float(lookup[str(name)]))
+        definition = getattr(model, "parameters", {}).get(str(name))
+        scalar_value = getattr(definition, "scalar_value", None) if definition is not None else None
+        if scalar_value is None:
+            missing.append(str(name))
+        else:
+            values.append(float(scalar_value))
+    if missing:
+        raise ValidationError(
+            "some parameter values could not be resolved from the inp file",
+            {"input_inp": os.path.abspath(input_inp), "missing_parameters": missing[:20]},
+        )
     return np.asarray(values, dtype=np.float64)
 
 
 def _expand_scatter_vector(scatter: Any, expected_size: int, *, label: str) -> np.ndarray:
-    if np.isscalar(scatter):
-        return np.full(int(expected_size), float(scatter), dtype=np.float64)
-    arr = np.asarray(scatter, dtype=np.float64).reshape(-1)
-    if arr.size != int(expected_size):
+    values = np.asarray(scatter, dtype=np.float64).reshape(-1)
+    if values.size == 1 and int(expected_size) > 1:
+        values = np.full(int(expected_size), float(values[0]), dtype=np.float64)
+    if values.size != int(expected_size):
         raise ValidationError(
-            f"{label} size does not match the expected vector size",
-            {"label": label, "expected_size": int(expected_size), "actual_size": int(arr.size)},
+            f"{label} size mismatch",
+            {"expected": int(expected_size), "actual": int(values.size)},
         )
-    return arr
+    if np.any(values <= 0):
+        raise ValidationError(
+            f"{label} must be > 0",
+            {"label": label, "values": values.tolist()},
+        )
+    return values
 
 
 def build_normalized_residual(
+        r_model: Any,
+        r_target: Any,
         *,
-        r_model: Sequence[float],
-        r_target: Sequence[float],
         eps: float = 1e-12,
 ) -> np.ndarray:
-    r_model_arr = np.asarray(r_model, dtype=float).reshape(-1)
-    r_target_arr = np.asarray(r_target, dtype=float).reshape(-1)
+    # y_i = (r_model_i - r_target_i) / |r_model_i|; the update applies -G_n @ y.
+    r_model_arr = np.asarray(r_model, dtype=np.float64).reshape(-1)
+    r_target_arr = np.asarray(r_target, dtype=np.float64).reshape(-1)
     if r_model_arr.shape != r_target_arr.shape:
         raise ValidationError(
-            "r_model and r_target must have the same shape",
-            {"r_model_shape": list(r_model_arr.shape), "r_target_shape": list(r_target_arr.shape)},
+            "r_model and r_target size mismatch",
+            {"r_model_size": int(r_model_arr.size), "r_target_size": int(r_target_arr.size)},
         )
-    denom = np.maximum(np.abs(r_target_arr), float(eps))
-    return ((r_model_arr - r_target_arr) / denom).reshape(-1, 1)
+    return (
+            (r_model_arr - r_target_arr).reshape(-1, 1)
+            / np.maximum(np.abs(r_model_arr).reshape(-1, 1), float(eps))
+    )
 
 
 def _build_normalized_gain_matrix(
+        S_norm: Any,
+        p_scatter: Any,
+        r_scatter: Any,
         *,
-        S_norm: np.ndarray,
-        p_scatter: Sequence[float],
-        r_scatter: Sequence[float],
-        damping: float,
-        eps: float,
-) -> Dict[str, np.ndarray]:
-    S_norm_arr = np.asarray(S_norm, dtype=float)
+        damping: float = 1e-8,
+        eps: float = 1e-12,
+) -> dict:
+    S_norm_arr = np.asarray(S_norm, dtype=np.float64)
     if S_norm_arr.ndim != 2:
         raise ValidationError("S_norm must be a 2D matrix", {"shape": list(S_norm_arr.shape)})
 
-    n_response, n_param = S_norm_arr.shape
-    p_scatter_arr = _expand_scatter_vector(p_scatter, n_param, label="p_scatter")
-    r_scatter_arr = _expand_scatter_vector(r_scatter, n_response, label="r_scatter")
+    n_resp, n_param = S_norm_arr.shape
+    p_scatter_arr = _expand_scatter_vector(p_scatter, n_param, label="parameter scatter")
+    r_scatter_arr = _expand_scatter_vector(r_scatter, n_resp, label="response scatter")
 
+    # Prior and response weights are defined in normalized space.
     Cp_n = 2.0 * np.diag(1.0 / np.maximum(p_scatter_arr, float(eps)) ** 2)
     Cr_n = np.diag(1.0 / np.maximum(r_scatter_arr, float(eps)) ** 2)
     Cp_n_eff = Cp_n + float(damping) * np.eye(n_param)
@@ -143,6 +212,7 @@ def bayesian_update_normalized(
     p_ref = np.maximum(np.abs(p_ref), eps)
 
     Dp = np.diag(p_ref)
+    # S_norm already contains the p/r scale. Convert x back to dp with Dp once.
     y = build_normalized_residual(r_model=r_model, r_target=r_target, eps=eps)
     gain_payload = _build_normalized_gain_matrix(
         S_norm=S_norm,
@@ -184,8 +254,6 @@ def update_parameter_section_values(
         *,
         output_inp: Optional[str] = None,
 ) -> dict:
-    from pathlib import Path
-
     def _update_parameter_file(file_path: Path, visited: set[Path], seen: set[str]) -> None:
         resolved_path = file_path.expanduser().resolve()
         if resolved_path in visited or not resolved_path.exists():
@@ -193,7 +261,7 @@ def update_parameter_section_values(
         visited.add(resolved_path)
 
         lines = resolved_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-        updated_lines = []
+        updated_lines: List[str] = []
         inside_parameter_block = False
 
         for line in lines:
@@ -205,32 +273,55 @@ def update_parameter_section_values(
                 continue
             if inside_parameter_block and stripped.startswith("*"):
                 inside_parameter_block = False
-            if inside_parameter_block and "=" in line:
-                left, right = line.split("=", 1)
-                name = left.strip()
-                if name in parameter_values:
-                    updated_lines.append(f"{name} = {format(float(parameter_values[name]), '.12g')}")
-                    seen.add(name)
-                    continue
-            if upper.startswith("*INCLUDE") and "INPUT" in upper:
-                updated_lines.append(line)
-                include_path = line.split("=", 1)[1].strip().strip("\"'")
-                _update_parameter_file((resolved_path.parent / include_path).resolve(), visited, seen)
+
+            if inside_parameter_block and stripped and not stripped.startswith("**"):
+                parts = [part.strip() for part in line.split(",") if part.strip()]
+                replaced_parts = []
+                changed = False
+                for part in parts:
+                    match = _PARAMETER_ASSIGNMENT_RE.match(part)
+                    if not match:
+                        replaced_parts.append(part)
+                        continue
+                    name = str(match.group(1)).strip()
+                    if name in parameter_values:
+                        replaced_parts.append(f"{name}={_format_scalar(parameter_values[name])}")
+                        seen.add(name)
+                        changed = True
+                    else:
+                        replaced_parts.append(f"{name}={match.group(2).strip()}")
+                updated_lines.append(",".join(replaced_parts) if changed else line)
                 continue
+
             updated_lines.append(line)
+
+            include_match = _INCLUDE_INPUT_RE.match(stripped)
+            if include_match:
+                include_ref = str(include_match.group(1) or "").strip().strip('"').strip("'")
+                if include_ref:
+                    include_path = Path(include_ref)
+                    if not include_path.is_absolute():
+                        include_path = (resolved_path.parent / include_path).resolve()
+                    _update_parameter_file(include_path, visited, seen)
 
         resolved_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
 
-    input_path = Path(input_inp).expanduser().resolve()
+    input_path = _solver._abs_file(input_inp, "input_inp")
     output_path = Path(output_inp).expanduser().resolve() if output_inp else input_path
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     if input_path != output_path:
-        output_path.write_text(input_path.read_text(encoding="utf-8", errors="ignore"), encoding="utf-8")
+        shutil.copyfile(str(input_path), str(output_path))
+
     seen = set()
     _update_parameter_file(output_path, set(), seen)
-    missing = sorted(name for name in parameter_values.keys() if name not in seen)
+    missing = sorted(str(name) for name in parameter_values.keys() if str(name) not in seen)
+    if missing:
+        raise ValidationError(
+            "some parameters were not found under any *PARAMETER block",
+            {"missing_parameters": missing[:20], "input_inp": str(output_path)},
+        )
     return {
         "input_inp": str(input_path),
         "output_inp": str(output_path),
-        "updated_names": sorted(seen),
-        "missing_names": missing,
+        "updated_parameters": {str(key): float(value) for key, value in parameter_values.items()},
     }

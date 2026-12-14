@@ -3,6 +3,7 @@
 This module owns INP import/catalog building plus optimization-parameter
 metadata derived from the parsed model.
 """
+from src.analysis_run_log import analysis_logged, analysis_timed
 
 import heapq
 import json
@@ -567,6 +568,7 @@ def _octree_nearest(cache: dict, query_point: np.ndarray):
     return best_idx, math.sqrt(best_dist_sq) if best_idx >= 0 else float("inf")
 
 
+@analysis_timed
 def _collect_global_nodes(model) -> dict:
     # The imported cache must live in global coordinates because later matching
     # works against measured test points, not part-local coordinates.
@@ -629,6 +631,7 @@ def _collect_global_nodes(model) -> dict:
     }
 
 
+@analysis_timed
 def _save_octree_cache(project_id: int, source_file_path: str, node_data: dict, force_rebuild: bool = False):
     # Cache the global FE node cloud once per imported INP so repeated node
     # matching does not need to rebuild the octree from scratch.
@@ -1157,6 +1160,7 @@ def _iter_elset_entries(model) -> List[dict]:
     return entries
 
 
+@analysis_timed
 def _extract_quantity_set_capabilities(model) -> List[dict]:
     parameter_defs = {
         str(item["parameter_name"]): item for item in extract_parameter_definition_rows(model)
@@ -1270,6 +1274,7 @@ def _extract_quantity_set_capabilities(model) -> List[dict]:
     return capability_rows
 
 
+@analysis_logged("model_catalog")
 def import_inp_catalog(file_path, project_id, clear_before_insert=True,
                        build_octree=True, force_rebuild_octree=False,
                        model=None):

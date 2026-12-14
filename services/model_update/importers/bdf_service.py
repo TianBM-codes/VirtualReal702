@@ -1,3 +1,4 @@
+from src.analysis_run_log import analysis_logged, analysis_timed
 import os
 import json
 
@@ -144,6 +145,7 @@ def _property_element_family(prop):
     return "OTHER"
 
 
+@analysis_timed
 def _build_bdf_property_set_capabilities(bdf_parser):
     bdf_model = bdf_parser.bdf
     property_elements = {}
@@ -321,6 +323,7 @@ def _build_linear_spring_capabilities(model):
     return rows
 
 
+@analysis_timed
 def _build_bdf_octree_node_data(bdf_parser):
     point_coords = np.asarray([node.coord for node in bdf_parser.nodes], dtype=np.float64).reshape((-1, 3))
     if point_coords.size == 0:
@@ -339,6 +342,7 @@ def _build_bdf_octree_node_data(bdf_parser):
     }
 
 
+@analysis_logged("model_catalog")
 def import_bdf_data(file_path, project_id, file_id=None, clear_before_insert=True, *, progress=None):
     """
     将 BDF 解析结果写入数据库

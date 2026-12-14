@@ -3,26 +3,16 @@ import os
 
 
 def _load_service_config() -> dict:
-    candidates = [
-        os.getenv("CONFIG_FILE", ""),
-        os.path.join(os.getcwd(), "service_config.json"),
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "service_config.json"),
-    ]
-    for path in candidates:
-        if path and os.path.isfile(path):
-            try:
-                with open(path, "r", encoding="utf-8") as handle:
-                    payload = json.load(handle)
-                if isinstance(payload, dict):
-                    return payload
-            except Exception:
-                pass
-    return {}
+    # Resolve from the application directory, independently of the launch directory.
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "service_config.json")
+    with open(path, "r", encoding="utf-8-sig") as handle:
+        payload = json.load(handle)
+    if not isinstance(payload, dict):
+        raise ValueError("service_config.json must contain a JSON object")
+    return payload
 
 
 def _cfg(cfg: dict, key: str, default):
-    if key in os.environ:
-        return os.environ[key]
     return cfg.get(key, default)
 
 

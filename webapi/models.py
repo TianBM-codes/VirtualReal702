@@ -403,7 +403,6 @@ class Sol200ModalFrequencyBayesianModelUpdateRequest(BaseModel):
     max_freq_error_ratio: Optional[float] = Field(default=0.2, ge=0.0)
     matching_method: str = "greedy"
     settings: Optional[Dict[str, Any]] = None
-    nastran: Optional[str] = None
     timeout_sec: Optional[int] = None
     extra_args: List[str] = Field(default_factory=list)
     write_cloud_result: bool = True
@@ -620,8 +619,6 @@ class SensitivityBuildWorkspaceRequest(BaseModel):
     project_id: Optional[int] = None
     odb_path: str
     workspace: str
-    abaqus: Optional[str] = None
-    python3: Optional[str] = None
     keep_raw: bool = False
 
 
@@ -674,8 +671,6 @@ class SensitivityExportVtuBaseRequest(BaseModel):
     position: Optional[str] = None
     aggregation: str = "max_abs"
     frame: Optional[int] = None
-    abaqus: Optional[str] = None
-    python3: Optional[str] = None
     keep_raw: bool = False
     timeout: int = 60
 
@@ -714,8 +709,6 @@ class SensitivityStoreDsaRequest(BaseModel):
     response_frequency: int = 1
     node_vars: Optional[List[str]] = None
     element_vars: Optional[List[str]] = None
-    abaqus: Optional[str] = None
-    python3: Optional[str] = None
     keep_raw: bool = False
     timeout: int = 60
     job_name: Optional[str] = None
@@ -744,8 +737,6 @@ class SensitivityRunAndStoreRequest(BaseModel):
     position: str
     aggregation: str = "max_abs"
     frame: int = 0
-    abaqus: Optional[str] = None
-    python3: Optional[str] = None
     base_url: Optional[str] = None
     keep_raw: bool = False
     timeout: int = 60
@@ -782,8 +773,6 @@ class SensitivityGenerateRunAndStoreRequest(BaseModel):
     position: Optional[str] = None
     aggregation: str = "max_abs"
     frame: Optional[int] = None
-    abaqus: Optional[str] = None
-    python3: Optional[str] = None
     base_url: Optional[str] = None
     keep_raw: bool = False
     timeout: int = 60
@@ -829,7 +818,6 @@ class AbaqusSensitivityRunRequest(BaseModel):
     response_frequency: int = 1
     node_vars: Optional[List[str]] = None
     element_vars: Optional[List[str]] = None
-    abaqus: Optional[str] = None
     job_name: Optional[str] = None
     cpus: Optional[int] = None
     interactive: bool = True
@@ -845,7 +833,6 @@ class AbaqusAdjointRunRequest(BaseModel):
     output_inp: Optional[str] = None
     output_inp_name: Optional[str] = None
     response_nset: Optional[str] = None
-    abaqus: Optional[str] = None
     job_name: Optional[str] = None
     cpus: Optional[int] = None
     interactive: bool = True
@@ -861,7 +848,6 @@ class NastranSol103RunRequest(BaseModel):
     output_bdf: Optional[str] = None
     output_bdf_name: Optional[str] = None
     settings: Dict[str, Any] = Field(default_factory=dict)
-    nastran: Optional[str] = None
     run_solver: bool = True
     timeout_sec: Optional[int] = None
     extra_args: List[str] = Field(default_factory=list)
@@ -891,7 +877,6 @@ class NastranSol103RunAndStoreModalRequest(BaseModel):
     output_bdf: Optional[str] = None
     output_bdf_name: Optional[str] = None
     settings: Dict[str, Any] = Field(default_factory=dict)
-    nastran: Optional[str] = None
     timeout_sec: Optional[int] = None
     extra_args: List[str] = Field(default_factory=list)
     overwrite: bool = True
@@ -914,8 +899,6 @@ class SolverRunAndParseRequest(BaseModel):
     output_dir_name: Optional[str] = None
     output_bdf: Optional[str] = None
     output_bdf_name: Optional[str] = None
-    abaqus: Optional[str] = None
-    nastran: Optional[str] = None
     cpus: Optional[int] = None
     interactive: bool = True
     timeout_sec: Optional[int] = None
@@ -1027,7 +1010,6 @@ class NastranSol200RunRequest(BaseModel):
     parameter_preset: Optional[NastranSol200ParameterPresetRequest] = None
     responses: List[NastranResponseRequest] = Field(default_factory=list)
     settings: Dict[str, Any] = Field(default_factory=dict)
-    nastran: Optional[str] = None
     run_solver: bool = True
     timeout_sec: Optional[int] = None
     extra_args: List[str] = Field(default_factory=list)
@@ -1046,7 +1028,6 @@ class NastranSol200RunAndStoreRequest(BaseModel):
     parameter_preset: Optional[NastranSol200ParameterPresetRequest] = None
     responses: List[NastranResponseRequest] = Field(default_factory=list)
     settings: Dict[str, Any] = Field(default_factory=dict)
-    nastran: Optional[str] = None
     run_solver: bool = True
     timeout_sec: Optional[int] = None
     extra_args: List[str] = Field(default_factory=list)
@@ -1073,7 +1054,6 @@ class NastranSol200SyncGenerateRunAndStoreRequest(BaseModel):
     max_freq_error_ratio: Optional[float] = Field(default=0.2, ge=0.0)
     matching_method: str = "greedy"
     settings: Dict[str, Any] = Field(default_factory=dict)
-    nastran: Optional[str] = None
     run_solver: bool = True
     timeout_sec: Optional[int] = None
     extra_args: List[str] = Field(default_factory=list)

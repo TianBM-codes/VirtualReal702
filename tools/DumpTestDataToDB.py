@@ -36,6 +36,8 @@ class Gauge:
 @dataclass
 class TestData:
     gauge_data: Dict[str, List[float]] = field(default_factory=dict)
+    gauge_type: Dict[str, str] = field(default_factory=dict)
+    gauge_type_count : Dict[str, int] = field(default_factory=dict)
     broken_gauge: List[str] = field(default_factory=list)
     except_gauges: List[dict] = field(default_factory=list)
     table_count: int = 0
@@ -145,6 +147,9 @@ def parse_table(part: bytes, test_data: TestData) -> None:
         test_data.ax_infors = ax_tags
 
     parsed_count = 0
+    # Keep legacy headers (e.g. "Strain") intact when no Chinese suffix is present.
+    token = head_split[1]
+    current_gauge_type = token[:-2] if token[:-2] in {"应力", "载荷", "位移", "应变"} else token
     for line in table_lines[begin_num:]:
         if not line.strip():
             continue
@@ -158,6 +163,12 @@ def parse_table(part: bytes, test_data: TestData) -> None:
                 f"第 {test_data.table_count + 1} 页解析失败：{exc}"
             ) from exc
 
+        if current_gauge_type in test_data.gauge_type_count:
+            if gauge_name not in test_data.gauge_data:
+                test_data.gauge_type_count[current_gauge_type] += 1
+        else:
+            test_data.gauge_type_count[current_gauge_type] = 1
+        test_data.gauge_type[gauge_name] = current_gauge_type
         test_data.gauge_data.setdefault(gauge_name, []).extend(values)
         parsed_count += 1
 
@@ -203,11 +214,17 @@ def get_plot_axis(test_data: TestData) -> Tuple[str, List[float]]:
 
 def print_summary(file_path: str | Path, test_data: TestData) -> None:
     """输出与照片一致的核心汇总信息。"""
+    type_count = ""
+    for type in test_data.gauge_type_count:
+        type_count = type_count + type + ":" + str(test_data.gauge_type_count[type]) + ","
+    type_count = type_count[:-1]
+
     print("Summary:")
     print(f"    文件: {file_path}")
     print(f"    表单个数: {test_data.table_count}")
     print(f"    各页测点行数: {test_data.page_records}")
     print(f"    解析的传感器个数: {len(test_data.gauge_data)}")
+    print(f"    解析的传感器类型: {type_count}")
     print(f"    无法解析的传感器行数: {len(test_data.except_gauges)}")
     print(f"    解析横轴信息: {', '.join(test_data.ax_infors.keys())}")
     if test_data.start_datetime:
@@ -235,10 +252,10 @@ def export_csv(test_data: TestData, destination: str | Path) -> None:
 
 
 def plot_gauges(
-    test_data: TestData,
-    gauge_names: Sequence[str],
-    save_path: Optional[str | Path] = None,
-    backend: Optional[str] = None,
+        test_data: TestData,
+        gauge_names: Sequence[str],
+        save_path: Optional[str | Path] = None,
+        backend: Optional[str] = None,
 ) -> None:
     """
     按加载级别绘制测点曲线。
@@ -326,7 +343,6 @@ def plot_gauges(
     finally:
         if fig is not None:
             plt.close(fig)
-
 
 
 def main(file_path: str | Path) -> TestData:
