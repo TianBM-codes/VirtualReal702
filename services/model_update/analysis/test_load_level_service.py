@@ -81,9 +81,9 @@ def prepare_import(local_path, source, axis_label=None, unit=None, ignore_last_r
     return metadata, rows
 
 
-def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ignore_last_reading=False, work_condition_id: Optional[str] = None, measurement_id: Optional[str] = None):
-    condition, measurement = scope_ids(work_condition_id, measurement_id if measurement_id is not None else project_id)
-    folder = Path(resolve_project_workspace(project_id)) / "test_data" / "load_level" / uuid4().hex
+def import_test_load_level(file_path, axis_label=None, unit=None, ignore_last_reading=False, work_condition_id: Optional[str] = None, measurement_id: Optional[str] = None):
+    condition, measurement = scope_ids(work_condition_id, measurement_id)
+    folder = Path(resolve_project_workspace(measurement_id)).parent / "test_data" / "load_level" / uuid4().hex
     folder.mkdir(parents=True, exist_ok=False)
     local_path = materialize_source_file(file_path, str(folder), dest_name="source.txt")
     metadata, rows = prepare_import(local_path, file_path, axis_label, unit, ignore_last_reading)
@@ -114,7 +114,7 @@ def import_test_load_level(project_id, file_path, axis_label=None, unit=None, ig
     finally:
         cursor.close()
         connection.close()
-    return {"project_id": project_id, "measurement_id": measurement, "work_condition_id": condition, "sensor_count": len(metadata["sensor_names"]),
+    return {"project_id": measurement, "measurement_id": measurement, "work_condition_id": condition, "sensor_count": len(metadata["sensor_names"]),
             "sample_count": metadata["sample_count"], "row_count": len(rows), "metadata": metadata}
 
 

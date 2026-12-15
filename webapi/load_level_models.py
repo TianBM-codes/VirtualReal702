@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 class ImportTestLoadLevelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    project_id: int = Field(gt=0, le=9223372036854775807)
     work_condition_id: Optional[WorkConditionId] = None
     measurement_id: Optional[MeasurementId] = None
     file_path: str = Field(min_length=1)
