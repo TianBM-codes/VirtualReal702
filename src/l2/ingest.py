@@ -1382,12 +1382,11 @@ def process_instance_core(workspace, db_conn, asm_h5, inst_name):
         rg.create_dataset("vtx_node_row",  data=vtx_node_row)
         rg.create_dataset("vtx_tri_idx",   data=vtx_tri_idx)
         rg.create_dataset("render_face_idx", data=render_face_idx)
-        if Nt > 0:
-            rg.create_dataset("source_elem_row",       data=tri_elem_row)
-            rg.create_dataset("source_node_rows",      data=surf_tri_nodes)   # [Nt,3] backward compat
-            rg.create_dataset("source_face_seq",       data=tri_face_seq)
-            rg.create_dataset("source_etype_code",     data=tri_etype_code)
-            rg.create_dataset("source_etype_str",      data=tri_etype_str)
+        rg.create_dataset("source_elem_row",       data=tri_elem_row)
+        rg.create_dataset("source_node_rows",      data=surf_tri_nodes)   # [Nt,3] backward compat
+        rg.create_dataset("source_face_seq",       data=tri_face_seq)
+        rg.create_dataset("source_etype_code",     data=tri_etype_code)
+        rg.create_dataset("source_etype_str",      data=tri_etype_str)
 
     # ── Update manifest.db ──
     db_conn.execute("""
@@ -1501,6 +1500,9 @@ def process_instance_advanced(workspace, db_conn, inst_name):
         positions = render_h5["render/positions"][:]
         indices = render_h5["render/indices"][:]
         vtx_node_row = render_h5["render/vtx_node_row"][:]
+        # Point and line models have no triangles to index.
+        if indices.size == 0 and "render/source_elem_row" not in render_h5:
+            return
         tri_elem_row = render_h5["render/source_elem_row"][:]
         tri_node_rows = render_h5["render/source_node_rows"][:]
         tri_face_seq = render_h5["render/source_face_seq"][:] \
