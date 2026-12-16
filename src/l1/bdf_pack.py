@@ -687,10 +687,20 @@ def _pack_model(model, inst_name, workspace, source_bdf_path=None):
     # abaqus_etype → {labels, conn_gids, pids, n_faces, n_corner}
     etype_groups = {}
     skipped_counts = {}
+    nonspatial_elements = []
     node_label_set = set(node_labels.tolist())  # for GRID-point validation
 
     for eid, elem in model.elements.items():
         card = elem.type
+
+        if card in {'CELAS3', 'CELAS4'}:
+            nonspatial_elements.append({
+                'element_id': int(eid), 'element_type': card,
+                'scalar_points': [int(n) for n in elem.node_ids if n],
+                'property_id': int(elem.pid) if card == 'CELAS3' else None,
+                'stiffness': float(elem.K()),
+            })
+            continue
 
         if card in _UNSUPPORTED_SKIP:
             skipped_counts[card] = skipped_counts.get(card, 0) + 1
@@ -758,6 +768,10 @@ def _pack_model(model, inst_name, workspace, source_bdf_path=None):
     # Split zero-length (coincident-node) springs/dampers into point groups so
     # they stay visible instead of collapsing to an invisible degenerate line.
     _split_zero_length_springs(etype_groups, node_labels, node_coords)
+    if nonspatial_elements:
+        print('  INFO: {} scalar spring(s) have no spatial coordinates; retained in nonspatial_elements.json, not rendered as GRID geometry.'.format(len(nonspatial_elements)))
+        with open(os.path.join(workspace, 'nonspatial_elements.json'), 'w', encoding='utf-8') as handle:
+            json.dump({'reason': 'SPOINT has no spatial coordinates', 'elements': nonspatial_elements}, handle, ensure_ascii=False, indent=2)
 
     for card, cnt in sorted(skipped_counts.items()):
         print('  WARNING: skipped {} {} element(s)'.format(cnt, card))
