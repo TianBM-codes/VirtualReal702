@@ -989,6 +989,32 @@ def import_fe_static_results(project_id, overwrite=True, file_path=None, rows=No
         conn.close()
 
 
+def _legacy_modal_callback(cursor, project_id, result_group, step):
+    """Recognize the platform's automatic static request for a modal-only group."""
+    if result_group != "default_result" or step != "Step-1":
+        return False
+    workspace, _ = _resolve_project_result_workspace(project_id, result_group)
+    manifest = _sens._manifest_conn(workspace)
+    try:
+        rows = manifest.execute("""
+            SELECT s.procedure,
+                   EXISTS (SELECT 1 FROM frames f WHERE f.result_group=s.result_group
+                           AND f.step_name=s.step_name AND f.mode_number IS NOT NULL),
+                   EXISTS (SELECT 1 FROM result_blocks b WHERE b.result_group=s.result_group
+                           AND b.step_name=s.step_name AND b.field_name='U'
+                           AND b.position='NODAL' AND b.n_entities>0)
+            FROM steps s WHERE s.result_group=?
+        """, (result_group,)).fetchall()
+    finally:
+        manifest.close()
+    if not rows or not all(proc == "FREQUENCY" and mode and disp for proc, mode, disp in rows):
+        return False
+    cursor.execute("SELECT project_type FROM t_mt_work_condition_project WHERE project_id=%s",
+                   (project_id,))
+    project = cursor.fetchone()
+    return bool(project and project[0] == "MTXZ")
+
+
 def import_fe_static_results_from_project_result(
         *,
         project_id: int,
@@ -1009,6 +1035,12 @@ def import_fe_static_results_from_project_result(
             stage="project_result_store_started",
             percent=0,
         )
+        if _legacy_modal_callback(cursor, project_id, result_group, step):
+            log_project_step(int(project_id), "纯模态结果，已跳过静力入库",
+                             stage="project_result_store_finished", percent=100)
+            return {"project_id": int(project_id), "result_group": result_group,
+                    "skipped": True, "reason": "modal_only", "row_count": 0,
+                    "load_case_nos": [], "rows_preview": []}
         # An omitted step keeps legacy behavior except for static OP2 groups
         # containing multiple SUBCASE_n results, which map to consecutive cases.
         subcase_steps = (

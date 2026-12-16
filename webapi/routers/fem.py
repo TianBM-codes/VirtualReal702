@@ -174,6 +174,8 @@ async def import_fem_static_from_project_result_api(request: Request, body: Impo
             )
             return success_response(result, "project result静力位移导入任务已提交")
         result = _import_fem_static_from_project_result_job(**kwargs)
+        if result.get("reason") == "modal_only":
+            return success_response(result, "纯模态结果，已跳过静力入库")
         return success_response(result, "project result静力位移导入成功")
     except AppError as exc:
         return error_response(exc.status_code, exc.message, error_code=exc.code, details=exc.details)

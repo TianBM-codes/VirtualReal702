@@ -450,3 +450,29 @@ def test_list_project_result_steps_returns_step_frame_and_field_catalog(monkeypa
     assert result["steps"][1]["frames"] == [
         {"frame_idx": 0, "frame_value": 2.0, "description": "case-2-final"},
     ]
+
+@pytest.mark.parametrize("project_type,procedure,mode,expected", [
+    ("MTXZ", "FREQUENCY", 1, True),
+    ("JLXZ", "FREQUENCY", 1, False),
+    ("MTXZ", "FREQUENCY", None, False),
+    ("MTXZ", "STATIC", 1, False),
+])
+def test_legacy_modal_callback(tmp_path, monkeypatch, project_type, procedure, mode, expected):
+    monkeypatch.setattr(fem_result_service, "_resolve_project_result_workspace",
+                        lambda *_: (str(tmp_path), {}))
+    with sqlite3.connect(tmp_path / "manifest.db") as db:
+        db.executescript("""
+            CREATE TABLE steps(result_group, step_name, procedure);
+            CREATE TABLE frames(result_group, step_name, mode_number);
+            CREATE TABLE result_blocks(result_group, step_name, field_name, position, n_entities);
+            INSERT INTO steps VALUES ('default_result','Modes','FREQUENCY');
+            INSERT INTO result_blocks VALUES ('default_result','Modes','U','NODAL',1);
+        """)
+        db.execute("INSERT INTO frames VALUES ('default_result','Modes',?)", (mode,))
+        if procedure == "STATIC":
+            db.execute("INSERT INTO steps VALUES ('default_result','Static','STATIC')")
+    cursor = _FakeCursor()
+    cursor.fetchone = lambda: (project_type,)
+    check = fem_result_service._legacy_modal_callback
+    assert check(cursor, 1010, "default_result", "Step-1") is expected
+    assert not check(cursor, 1010, "default_result", "unknown")
