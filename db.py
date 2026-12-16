@@ -219,6 +219,7 @@ CREATE_TABLE_SQL_LIST = [
     CREATE TABLE IF NOT EXISTS t_mt_py_fem_isotropic (
         Id INT NOT NULL COMMENT '主键ID',
         pid BIGINT NOT NULL COMMENT '工程ID',
+        property_name VARCHAR(255) NULL COMMENT '材料名称',
         RHO DOUBLE NOT NULL COMMENT '密度',
         E DOUBLE NOT NULL COMMENT '弹性模量',
         NU DOUBLE NOT NULL COMMENT '泊松比',
@@ -1471,6 +1472,11 @@ def _run_schema_ddl():
             "t_mt_py_fem_sensitivity_matrix_parameter",
             "param_type",
             "param_type VARCHAR(32) NULL COMMENT '参数类型'",
+        )
+        _ensure_column(
+            "t_mt_py_fem_isotropic",
+            "property_name",
+            "property_name VARCHAR(255) NULL COMMENT '材料名称'",
         )
         _ensure_column(
             "t_mt_py_fem_sensitivity_matrix_parameter",
