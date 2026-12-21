@@ -577,9 +577,13 @@ def get_simright_test_load_level_comparison(project_id, axis_label=None, sensors
                         test_curve = sensor_iter_res['curves'][0]
                         test_curve_xaxis = test_curve["xaxis"]
                         cal_points = []
+                        for ii in range(len(result)):
+                            cal_points.append([ii+1, result[ii]])
+
                         for ii in range(len(test_curve_xaxis)):
                             if ii < len(result):
-                                cal_points.append([test_curve_xaxis[ii], result[ii]])
+                                # cal_points.append([test_curve_xaxis[ii], result[ii]])
+                                cal_points[ii][0] = test_curve_xaxis[ii]
                             else:
                                 cal_points.append([test_curve_xaxis[ii], None])
                         cal_curve = {"label": sensor_name + " cal", "xaxis": test_curve["xaxis"], "data": cal_points, "is_calculated": True}
