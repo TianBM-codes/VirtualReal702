@@ -43,3 +43,5 @@ uvicorn==0.39.0
 zipp==3.23.1
 PyMySQL[rsa]==1.1.2
 DBUtils==3.1.2
+openpyxl==3.1.5
+xlrd==2.0.2

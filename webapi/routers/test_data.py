@@ -34,6 +34,7 @@ from ..models import (
     FrfCurveRequest,
     FrfNamesRequest,
     ImportUnvRequest,
+    ImportExcelRequest,
     PlotModalShapeRequest,
     SensorPositionRequest,
     TestUnitConvertRequest,
@@ -95,6 +96,22 @@ def _resolve_unv_download_dir(project_id: int = None) -> str:
     except Exception:
         return settings.data_root
 
+
+@router.post("/import/excel")
+async def import_excel(request: Request, body: ImportExcelRequest):
+    await log_request(request, model_to_dict(body))
+    try:
+        resolved = download_if_url(body.file_path, dest_dir=_resolve_unv_download_dir(body.project_id))
+        if not str(resolved).lower().endswith((".xlsx", ".xls")):
+            raise ValueError("Excel 导入接口只接受 .xlsx 或 .xls 文件")
+        result = import_unv_data(resolved, project_id=body.project_id, file_id=body.file_id,
+                                 clear_before_insert=body.clear_before_insert)
+        return success_response(result, "Excel 模态数据导入成功")
+    except AppError as exc:
+        return error_response(exc.status_code, exc.message, error_code=exc.code, details=exc.details)
+    except Exception as exc:
+        app_exc = server_error(exc)
+        return error_response(app_exc.status_code, app_exc.message, error_code=app_exc.code, details=app_exc.details)
 
 @router.post("/import/unv")
 async def import_unv(request: Request, body: ImportUnvRequest):

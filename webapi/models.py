@@ -60,6 +60,9 @@ class ImportUnvRequest(BaseModel):
     file_id: Optional[int] = None
     clear_before_insert: bool = True
 
+class ImportExcelRequest(ImportUnvRequest):
+    pass
+
 
 class ImportBdfRequest(BaseModel):
     file_path: str

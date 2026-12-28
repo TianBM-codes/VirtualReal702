@@ -1,11 +1,13 @@
 import json
 import math
+from pathlib import Path
 
 import meshio
 import numpy as np
 
 from db import get_connection, ensure_tables_exist, clear_unv_tables
 from FemToolsUNVParser import parse_unv
+from services.model_update.importers.excel_modal_parser import parse_excel_modal_file
 from services.model_update.importers.unv_frf_service import (
     get_project_frf_curve,
     get_project_frf_names,
@@ -64,7 +66,10 @@ def _load_modal_shape_rows(cursor, project_id):
     )
     rows = []
     for iter_shape in cursor.fetchall():
-        mode_no, frequency, modal_shape = iter_shape['mode_no'], iter_shape['frequency'], iter_shape['modal_shape']
+        if isinstance(iter_shape, dict):
+            mode_no, frequency, modal_shape = iter_shape['mode_no'], iter_shape['frequency'], iter_shape['modal_shape']
+        else:
+            mode_no, frequency, modal_shape = iter_shape
         parsed_shape = {}
         if modal_shape:
             loaded = json.loads(modal_shape)
@@ -557,9 +562,10 @@ def import_unv_data(file_path, project_id, file_id, clear_before_insert=True):
     :return:
     """
     ensure_tables_exist()
-    dataset_ids = set(list_dataset_ids(file_path))
-    has_dataset55 = "55" in dataset_ids
-    has_dataset58 = "58" in dataset_ids
+    is_excel = Path(file_path).suffix.lower() in {'.xlsx', '.xls'}
+    dataset_ids = set() if is_excel else set(list_dataset_ids(file_path))
+    has_dataset55 = is_excel or "55" in dataset_ids
+    has_dataset58 = (not is_excel) and "58" in dataset_ids
     if not has_dataset55 and not has_dataset58:
         raise ValidationError("UNV file does not contain supported dataset 55/58 content", {"file_path": file_path})
 
@@ -571,7 +577,8 @@ def import_unv_data(file_path, project_id, file_id, clear_before_insert=True):
     resolved_file_id = _resolve_import_file_id(project_id, file_id)
     if has_dataset55:
         try:
-            test_nodes, test_elements, test_modes, message = parse_unv_file(file_path)
+            parser = parse_excel_modal_file if is_excel else parse_unv_file
+            test_nodes, test_elements, test_modes, message = parser(file_path)
         except KeyError as e:
             raise e
         result_kind = _classify_unv_result(message, test_modes)
@@ -654,7 +661,7 @@ def import_unv_data(file_path, project_id, file_id, clear_before_insert=True):
             project_config = save_test_data_mode(
                 project_id=project_id,
                 test_data_mode="modal_unv" if result_kind == "dynamic" else "static_unv",
-                test_data_source="unv",
+                test_data_source="excel" if is_excel else "unv",
                 cursor=cursor,
             )
 
