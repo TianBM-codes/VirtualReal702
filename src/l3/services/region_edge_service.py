@@ -16,6 +16,7 @@ import numpy as np
 
 from ..core.errors import NotFoundError, ValidationError
 from ..infra.l3be import build as l3be_build
+from ..infra.manifest_repo import ManifestRepo
 from . import cache_store, elset_views
 from . import color_service
 from .mesh_edge_service import _surface_h5, edge_source, instance_unique_edges
@@ -238,19 +239,21 @@ def _packed_edges(idx, instance, key, region, kind):
 
 
 def warm_color_views(idx, strict: bool = False) -> dict:
-    """每个实例只打包本地集合的面索引、图例和边索引。其余方案预计算着色包、图例与图例条目，
+    """每个实例只打包本地非内部集合的面索引、图例和边索引。内部集合按需计算。
+    其余方案预计算着色包、图例与图例条目，
     以及每个区域的单元边线 / 外轮廓。已在磁盘上的大条目只检查存在、不重读。
 
     请求本身就会报参数错误的组合（ValidationError / NotFoundError，例如集合
     在 L1 中查不到）记为跳过，与接口行为一致；其他异常 strict 时抛出。
     多选单元集合的任意组合不穷举，首次请求时计算并缓存。
     返回 {"color_code", "legend", "legend_entries", "region_mesh_edges", "region_outline",
-          "skipped", "seconds"}。
+          "internal_deferred", "skipped", "seconds"}。
     """
     t0 = time.time()
     stats = {"color_code": 0, "legend": 0, "legend_entries": 0, "region_mesh_edges": 0,
-             "region_outline": 0, "skipped": 0}
+             "region_outline": 0, "internal_deferred": 0, "skipped": 0}
     ws = idx.workspace
+    internal = ManifestRepo(ws).internal_element_sets() if cache_store.disk_enabled() else set()
 
     def _done(kind, key):
         if key is None or not cache_store.payload_exists(ws, cache_store.MODEL_BUCKET, key):
@@ -282,7 +285,8 @@ def warm_color_views(idx, strict: bool = False) -> dict:
         try:
             info = color_service.get_schemes(idx, inst)
             schemes = [sc for sc in info["schemes"] if sc != "elset"]
-            names = info["elsets"]
+            names = [name for name in info["elsets"] if (inst, name) not in internal]
+            stats["internal_deferred"] += len(info["elsets"]) - len(names)
             if names and cache_store.disk_enabled():
                 view = color_service.view_key(idx, inst, "elset", [names[0]])
                 count = elset_views.prepare(idx, inst, view, _elset_records(idx, inst, names))

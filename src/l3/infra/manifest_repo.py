@@ -2,6 +2,7 @@ import json
 import sqlite3
 import os
 import zlib
+from contextlib import closing
 import numpy as np
 
 from src.l1.manifest_schema import canon_instance
@@ -53,6 +54,17 @@ class ManifestRepo:
             except Exception:
                 pass
         return conn
+
+    def internal_element_sets(self):
+        if not os.path.isfile(self.db_path):
+            return set()
+        with closing(sqlite3.connect(self.db_path, timeout=5.0)) as conn:
+            columns = conn.execute('PRAGMA table_info(element_sets)')
+            if not any(row[1] == 'is_internal' for row in columns):
+                return set()
+            return set(conn.execute(
+                'SELECT instance_name, set_name FROM element_sets WHERE is_internal = 1'
+            ))
 
     def get_instance_info(self, instance_name: str):
         instance_name = canon_instance(instance_name)

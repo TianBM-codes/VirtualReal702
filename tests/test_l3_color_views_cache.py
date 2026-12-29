@@ -4,7 +4,7 @@ region-mesh-edges / region-outline 每次或首次要 0.6～10 s）。
 - color-code 整包按（面分类 key + 用户改色/改名）存盘，改色后 key 变化、立即生效；
 - legend-entries 只依赖几何的部分（顺序、标题、配色、面数/单元数）存盘，改色/改名每次现查；
 - region-mesh-edges / region-outline 整包按（面分类 key + 边/坐标文件签名）存盘；
-- warm_color_views 导入时预算以上全部（每个方案、每个单元集合单选、每个区域）。
+- warm_color_views 导入时预计算非内部集合，内部集合按需生成。
 缓存命中与现算的字节逐一相同。
 """
 import asyncio
@@ -81,10 +81,10 @@ def _clean():
     cache_store.clear_memory()
 
 
-def _build(tmp_path):
+def _build(tmp_path, source=_INP):
     inp = os.path.join(str(tmp_path), "m.inp")
     with open(inp, "w") as fh:
-        fh.write(_INP)
+        fh.write(source)
     ws = os.path.join(str(tmp_path), "ws")
     os.makedirs(ws, exist_ok=True)
     export_l1(parse_inp(inp), ws)
@@ -335,6 +335,24 @@ def test_packed_selection_matches_direct_and_does_not_grow(tmp_path, monkeypatch
                 else:
                     assert got == ref
     assert [p for p in root.rglob("*") if p.is_file()] == files
+
+
+@pytest.mark.parametrize('all_internal', [False, True])
+def test_internal_elsets_deferred_but_queryable(tmp_path, all_internal):
+    source = _INP.replace('*Elset, elset=SetA', '*Elset, elset=SetA, INTERNAL')
+    if all_internal:
+        source = source.replace('*Elset, elset=SetB', '*Elset, elset=SetB, internal')
+    idx = _build(tmp_path, source)
+    stats = R.warm_color_views(idx, strict=True)
+    assert stats['internal_deferred'] == (2 if all_internal else 1)
+    assert stats['skipped'] == 0
+    view = C.view_key(idx, INST, 'elset', ['PA-1.SETA'])
+    assert R.elset_views.lookup(idx, INST, view, 'PA-1.SETA', 'legend') is None
+    packed = R.elset_views.lookup(idx, INST, view, 'PA-1.SETB', 'legend')
+    assert (packed is None) == all_internal
+    assert not all_internal or not list(tmp_path.rglob('*.pack'))
+    assert C.color_code_payload(idx, INST, 'elset', ['PA-1.SETA'])[0]
+    assert R.region_outline(idx, INST, 'elset', 'PA-1.SETA')[1] > 0
 
 
 def test_pack_corruption_falls_back_and_rebuilds(tmp_path, monkeypatch):

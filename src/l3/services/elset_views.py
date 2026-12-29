@@ -14,7 +14,7 @@ def _path(idx, instance, view):
     ws = idx.workspace
     src = edge_source(ws, instance)
     # Drop selection names, retain geometry, sets and render signatures.
-    key = ("elset_views_v1", view[:4], view[5:], src, cache_store.file_sig(src),
+    key = ("elset_views_v2", view[:4], view[5:], src, cache_store.file_sig(src),
            cache_store.file_sig(_surface_h5(ws, instance)))
     return cache_store._entry_path(ws, cache_store.MODEL_BUCKET, "views", key, ".pack")
 
