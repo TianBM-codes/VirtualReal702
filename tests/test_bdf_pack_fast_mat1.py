@@ -46,6 +46,28 @@ def test_fast_pack_preserves_mat1_elastic_values(tmp_path, material):
         assert h5["nodes/coords"].shape == (4, 3)
 
 
+def test_bdf_project_logs_materials_properties_and_l2(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from src.l3.infra import runner_thread
+
+    _pack_deck(tmp_path, ['MAT1,1,2.1+11,8.07692+10,.3'])
+    workspace = tmp_path / 'workspace'
+    runner = runner_thread.EmbeddedRunner('', str(tmp_path))
+    monkeypatch.setattr(runner, '_update_project_geom_status', lambda *args: None)
+    monkeypatch.setattr(runner_thread.subprocess, 'Popen', lambda *args, **kwargs: SimpleNamespace(
+        stdout=iter(['BDF scan done\n']), wait=lambda: None, returncode=0))
+    monkeypatch.setattr(runner_thread.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(
+        returncode=0, stdout='mesh ready', stderr=''))
+    assert runner._run_project('42', str(tmp_path / 'shell.bdf'), 'bdf', str(workspace))
+    summary = (workspace / 'logs/summary.log').read_text(encoding='utf-8')
+    assert '材料=1 已用属性PID=1' in summary
+    assert '节点=4 单元=1' in summary and '内外部标记不可用' in summary
+    assert 'HDF5实例单元集（含自动生成）=1' in summary
+    detail = next(workspace.glob('logs/model_parse/*/analysis.log')).read_text(encoding='utf-8')
+    assert 'BDF scan done' in detail and 'mesh ready' in detail
+    assert all(f'"label": "{stage}"' in detail for stage in ('bdf_geometry', 'core', 'advanced'))
+
+
 def test_fast_pack_keeps_long_mat1_continuation_out_of_elastic_values(tmp_path):
     first = _fixed("MAT1*", [1, "2.1+11", "8.07692+10", ".3"], 16) + "*NEXT"
     continuation = _fixed("*NEXT", ["7.8-9", "1.2-5", "293.", ""], 16)

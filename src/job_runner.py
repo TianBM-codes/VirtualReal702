@@ -39,7 +39,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.analysis_run_log import analysis_logged, analysis_timed
-from src.parse_diagnostics import log_inp_definitions, log_model_stats
+from src.parse_diagnostics import log_inp_definitions, log_model_stats, log_odb_results
 
 from src.l3.services.readiness_service import prepare_registered as _prepare_registered
 from src.utils.file_fetch import (
@@ -978,8 +978,8 @@ def _run_odb_project(project_id: str, odb_path: str, workspace: str) -> bool:
         _log_job(project_id, "step",
                  f"{_kw('导入 ODB catalog')}（测点/参数信息）",
                  stage="catalog", percent=65)
-        inp_model = load_as_inp_model(workspace)
-        import_inp_catalog(odb_path, project_id, model=inp_model)
+        inp_model = analysis_timed(load_as_inp_model)(workspace)
+        analysis_timed(import_inp_catalog)(odb_path, project_id, model=inp_model)
         logger.info("[%s] Project ODB: catalog import done", project_id)
         _log_job(project_id, "step",
                  _good("ODB catalog 导入完成"),
@@ -1818,12 +1818,13 @@ def _run_result_group(project_id: str, result_group: str,
     if parse_opts.get("extractor") == "abaqus_sensitivity":
         from src.l3.services.abaqus_sensitivity_import_service import import_abaqus_sensitivity
         try:
-            stats = import_abaqus_sensitivity(
+            stats = analysis_timed(import_abaqus_sensitivity)(
                 odb_path=source_path, workspace=workspace, result_group=result_group,
                 options=parse_opts, abaqus=ABAQUS_CMD,
                 run_command=lambda command: _run_streaming(command, project_id, "sensitivity_extract"),
             )
             logger.info("[%s] Dedicated sensitivity import: %s", label, stats)
+            log_odb_results(workspace, result_group)
             # Raw DSA blocks feed the matrix and ELSET merge directly. The mesh
             # is already ready and the final element fields render on demand.
             _update_result_group_status(project_id, result_group, "ready", prepare_views=False)
@@ -1914,6 +1915,7 @@ def _run_result_group(project_id: str, result_group: str,
                  stage="rg_l1_pack")
         return False
 
+    log_odb_results(workspace, result_group)
     # If l1_pack patched sections into geometry H5 (INP+ODB mode), re-run L2
     # so averaging domains are rebuilt with correct section boundaries.
     marker = os.path.join(workspace, 'l1', 'geometry', '.sections_patched')
@@ -1960,12 +1962,10 @@ def _run_result_group(project_id: str, result_group: str,
 # ── Main job runner ───────────────────────────────────────────────────────────
 
 @analysis_logged("model_parse", workspace_arg="workspace")
-def _run_job(odb_id: str, odb_path: str, workspace: str) -> None:
+def _run_job(odb_id: str, odb_path: str, workspace: str) -> bool:
     _current_odb_id[0] = odb_id
     try:
-        ok = _run_l1(odb_id, odb_path, workspace)
-        if ok:
-            _run_l2(odb_id, workspace)
+        return _run_l1(odb_id, odb_path, workspace) and _run_l2(odb_id, workspace)
     finally:
         _current_odb_id[0] = None
 

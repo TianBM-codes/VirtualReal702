@@ -22,8 +22,11 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
+from contextvars import copy_context
 from pathlib import Path
 
+from src.analysis_run_log import analysis_logged, analysis_timed, write_analysis_log
+from src.parse_diagnostics import log_model_stats, log_odb_results
 from src.l3.services.readiness_service import prepare_registered as _prepare_registered
 from src.utils.file_fetch import (
     materialize_source_file,
@@ -298,6 +301,7 @@ class EmbeddedRunner:
 
     # ── Subprocess helpers ─────────────────────────────────────────────────────
 
+    @analysis_timed
     def _run_streaming(self, cmd: list, odb_id: str, label: str):
         """Run subprocess; stream each line to logger. Returns (returncode, last_50_lines).
 
@@ -329,10 +333,13 @@ class EmbeddedRunner:
             for line in proc.stdout:
                 line = line.rstrip()
                 if line:
-                    logger.info("[%s] %s: %s", odb_id, label, line)
+                    if logger.isEnabledFor(logging.INFO):
+                        logger.info("[%s] %s: %s", odb_id, label, line)
+                    else:
+                        write_analysis_log(line, label)
                     lines.append(line)
 
-        reader = threading.Thread(target=_read_stdout, daemon=True)
+        reader = threading.Thread(target=copy_context().run, args=(_read_stdout,), daemon=True)
         reader.start()
 
         while reader.is_alive():
@@ -400,6 +407,8 @@ class EmbeddedRunner:
         if not ok:
             return False
 
+        log_model_stats(workspace, 'INP' if source_path.lower().endswith('.inp') else 'ODB',
+                        os.path.basename(source_path))
         nc, ic = self._read_l1_stats(workspace)
         self._update_status(odb_id, "l1_done",
             l1_done_at=_now_iso(), node_count=nc, instance_count=ic)
@@ -408,15 +417,24 @@ class EmbeddedRunner:
 
     # ── L2 pipeline ───────────────────────────────────────────────────────────
 
+    @analysis_timed
+    def _run_l2_phase(self, workspace, label):
+        result = subprocess.run(
+            [sys.executable, str(_INGEST_SCRIPT), '--workspace', workspace, '--phase', label],
+            capture_output=True, encoding='utf-8', errors='replace',
+            env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+        if getattr(result, 'stdout', None):
+            write_analysis_log(result.stdout, label)
+        if result.stderr:
+            write_analysis_log(result.stderr, label)
+        return result.returncode, result.stderr
+
     def _run_project_l2_staged(self, project_id: str, workspace: str,
                                publish: bool = True) -> bool:
         for phase in ("core", "advanced"):
-            ret = subprocess.run(
-                [sys.executable, str(_INGEST_SCRIPT), "--workspace", workspace,
-                 "--phase", phase], capture_output=True, encoding="utf-8", errors="replace",
-                env=dict(os.environ, PYTHONIOENCODING="utf-8"))
-            if ret.returncode != 0:
-                msg = f"L2 {phase} ingest failed: " + ret.stderr[-2000:]
+            rc, stderr = self._run_l2_phase(workspace, phase)
+            if rc != 0:
+                msg = f"L2 {phase} ingest failed: " + stderr[-2000:]
                 self._update_project_geom_status(project_id, "error", msg)
                 return False
         if publish:
@@ -429,12 +447,9 @@ class EmbeddedRunner:
             return False
         self._update_status(odb_id, "l2_running", l2_started_at=_now_iso())
         for phase in ("core", "advanced"):
-            ret = subprocess.run(
-                [sys.executable, str(_INGEST_SCRIPT), "--workspace", workspace,
-                 "--phase", phase], capture_output=True, encoding="utf-8", errors="replace",
-                env=dict(os.environ, PYTHONIOENCODING="utf-8"))
-            if ret.returncode != 0:
-                self._update_status(odb_id, "error", error_msg=f"[L2 {phase}] " + ret.stderr[-2000:])
+            rc, stderr = self._run_l2_phase(workspace, phase)
+            if rc != 0:
+                self._update_status(odb_id, "error", error_msg=f"[L2 {phase}] " + stderr[-2000:])
                 return False
         self._update_status(odb_id, "ready", l2_done_at=_now_iso())
         return True
@@ -609,6 +624,7 @@ class EmbeddedRunner:
             self._update_project_geom_status(project_id, "error", msg)
             return False
 
+        log_model_stats(workspace, 'INP', os.path.basename(inp_path))
         logger.info("[%s] Geom: staged ingest.py (L2)", project_id)
         return self._run_project_l2_staged(project_id, workspace)
 
@@ -639,6 +655,7 @@ class EmbeddedRunner:
             self._update_project_geom_status(project_id, "error", msg)
             return False
 
+        log_model_stats(workspace, 'ODB', os.path.basename(odb_path))
         logger.info("[%s] Project ODB: staged ingest.py (L2)", project_id)
         if not self._run_project_l2_staged(project_id, workspace, publish=False):
             return False
@@ -696,6 +713,7 @@ class EmbeddedRunner:
                     " WHERE project_id=? AND result_group=?", (_now_iso(), project_id, rg_name))
             logger.info("[%s] Adopted ODB results as result_group='default_result'", project_id)
 
+    @analysis_logged('model_parse', workspace_arg='workspace')
     def _run_project(self, project_id: str, source_path: str,
                      source_type: str, workspace: str) -> bool:
         if source_type == "odb":
@@ -716,6 +734,7 @@ class EmbeddedRunner:
                 self._update_project_geom_status(
                     project_id, "error", source_type + " geometry pack failed: " + tail)
                 return False
+            log_model_stats(workspace, source_type.upper(), os.path.basename(source_path))
             return self._run_project_l2_staged(project_id, workspace)
         return self._run_geom_project(project_id, source_path, workspace)
 
@@ -804,6 +823,7 @@ class EmbeddedRunner:
 
         return True, "OK (label-only)"
 
+    @analysis_logged('result_parse', workspace_arg='workspace')
     def _run_result_group(self, project_id: str, result_group: str,
                           source_path: str, parse_options_json: str,
                           workspace: str) -> bool:
@@ -859,7 +879,7 @@ class EmbeddedRunner:
         rg_safe = result_group.replace("/", "__").replace("\\", "__").replace(" ", "_")
         check_json = os.path.join(workspace, "l1_raw", "consistency",
                                   rg_safe, "check.json")
-        ok, msg = self._verify_consistency(workspace, result_group, check_json)
+        ok, msg = analysis_timed(self._verify_consistency)(workspace, result_group, check_json)
         if not ok:
             self._update_result_group_status(project_id, result_group, "error", msg)
             logger.warning("[%s] consistency check failed: %s", label, msg)
@@ -899,11 +919,16 @@ class EmbeddedRunner:
             self._update_result_group_status(project_id, result_group, "error", msg)
             return False
 
+        log_odb_results(workspace, result_group)
         self._update_result_group_status(project_id, result_group, "ready")
         logger.info("[%s] ready", label)
         return True
 
     # ── Main loop ──────────────────────────────────────────────────────────────
+
+    @analysis_logged('model_parse', workspace_arg='workspace')
+    def _run_job(self, odb_id, odb_path, workspace):
+        return self._run_l1(odb_id, odb_path, workspace) and self._run_l2(odb_id, workspace)
 
     def run(self) -> None:
         """Daemon thread entry point: poll → claim → run → repeat."""
@@ -966,9 +991,7 @@ class EmbeddedRunner:
                 logger.info("Runner claimed job %s", odb_id)
                 try:
                     odb_path = materialize_source_file(odb_path, workspace)
-                    ok = self._run_l1(odb_id, odb_path, workspace)
-                    if ok:
-                        self._run_l2(odb_id, workspace)
+                    self._run_job(odb_id, odb_path, workspace)
                 except Exception as exc:
                     logger.exception("Runner: unhandled error processing %s", odb_id)
                     try:

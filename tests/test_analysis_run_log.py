@@ -111,6 +111,35 @@ def test_project_log_uses_real_workspace_instead_of_output_dir(monkeypatch, tmp_
     result = run(project_id=42, output_dir=external_output)
     assert Path(result['analysis_log_path']).is_relative_to(workspace / 'logs' / 'sensitivity')
     assert not external_output.exists()
+    assert (workspace / 'logs/summary.log').is_file()
+
+
+def test_project_summary_tracks_runs_and_links_details(tmp_path):
+    @analysis_logged('model_precompute', workspace_arg='workspace')
+    def nested(workspace):
+        write_analysis_log('详细信息')
+
+    @analysis_logged('model_parse', workspace_arg='workspace')
+    def parse(workspace, source_path):
+        nested(workspace)
+        write_analysis_log('实例=42', 'model_stats')
+        if source_path == 'bad.inp':
+            raise ValueError('invalid\ninput')
+        return source_path != 'failed.inp'
+
+    assert parse(tmp_path, 'ok.inp')
+    assert not parse(tmp_path, 'failed.inp')
+    with pytest.raises(ValueError):
+        parse(tmp_path, 'bad.inp')
+    root = tmp_path / 'logs'
+    summary = (root / 'summary.log').read_text(encoding='utf-8')
+    assert summary.count('[开始]') == 3 and summary.count('[完成]') == 1
+    assert summary.count('[失败]') == 2 and summary.count('耗时=') == 3
+    assert '实例=42' in summary and 'ValueError: invalid input' in summary
+    assert '详细信息' not in summary and 'Traceback' not in summary
+    details = list(root.glob('model_parse/*/analysis.log'))
+    assert len(details) == 3
+    assert all(path.relative_to(root).as_posix() in summary for path in details)
 
 
 def test_failed_stage_keeps_elapsed_time_and_resets_context(tmp_path):
@@ -201,6 +230,55 @@ def test_caught_exception_traceback_is_preserved(tmp_path):
     parse(output_dir=tmp_path)
     text = next(tmp_path.glob('logs/*/analysis.log')).read_text()
     assert 'Traceback' in text and 'parser failed internally' in text
+
+
+@pytest.mark.parametrize('embedded', [False, True])
+def test_failed_odb_job_not_logged_as_success(tmp_path, monkeypatch, embedded):
+    from src import job_runner
+    from src.l3.infra.runner_thread import EmbeddedRunner
+
+    runner = EmbeddedRunner('', str(tmp_path)) if embedded else job_runner
+    monkeypatch.setattr(runner, '_run_l1', lambda *args: True)
+    monkeypatch.setattr(runner, '_run_l2', lambda *args: False)
+    assert not runner._run_job('42', 'model.odb', str(tmp_path))
+    summary = (tmp_path / 'logs/summary.log').read_text(encoding='utf-8')
+    assert '[失败]' in summary and '[完成]' not in summary
+
+
+def test_embedded_odb_logs_separate_default_and_appended_results(tmp_path, monkeypatch):
+    import sqlite3
+    import h5py
+    from src.l1.manifest_schema import MANIFEST_SCHEMA
+    from src.l3.infra.runner_thread import EmbeddedRunner
+
+    with h5py.File(tmp_path / 'mesh.h5', 'w') as geometry:
+        geometry.create_group('materials/Steel')
+        geometry.create_dataset('section_names', data=[b'Shell'])
+    with sqlite3.connect(tmp_path / 'manifest.db') as conn:
+        conn.executescript(MANIFEST_SCHEMA)
+        conn.executescript('''
+            INSERT INTO instances(instance_name, part_name, geom_path, node_count, elem_count)
+                VALUES ('A','P','mesh.h5',4,1);
+            INSERT INTO steps(result_group, step_name) VALUES (NULL,'Load'), ('extra','Load');
+            INSERT INTO frames(result_group, step_name, frame_idx)
+                VALUES (NULL,'Load',0), ('extra','Load',0), ('extra','Load',1);
+            INSERT INTO result_files(result_group, step_name, field_name)
+                VALUES (NULL,'Load','U'), ('extra','Load','U'), ('extra','Load','S');
+        ''')
+    runner = EmbeddedRunner('', str(tmp_path))
+    monkeypatch.setattr(runner, '_run_streaming', lambda *args: (0, ''))
+    monkeypatch.setattr(runner, '_run_project_l2_staged', lambda *args, **kwargs: True)
+    monkeypatch.setattr(runner, '_adopt_odb_default_results', lambda *args: None)
+    monkeypatch.setattr(runner, '_update_project_geom_status', lambda *args: None)
+    monkeypatch.setattr(runner, '_update_result_group_status', lambda *args: None)
+    monkeypatch.setattr(runner, '_verify_consistency', lambda *args: (True, ''))
+    assert runner._run_project('42', 'model.odb', 'odb', str(tmp_path))
+    assert runner._run_result_group('42', 'extra', 'more.odb', '{}', str(tmp_path))
+    summary = (tmp_path / 'logs/summary.log').read_text(encoding='utf-8')
+    assert '材料=1 截面名称=1' in summary
+    assert '结果组=默认 分析步=1 帧=1 字段=1' in summary
+    assert '结果组=extra 分析步=1 帧=2 字段=2' in summary
+    assert 'model_parse/' in summary and 'result_parse/' in summary
 
 
 def test_project_inp_counts_definitions_and_instance_memberships(tmp_path, monkeypatch):
