@@ -164,6 +164,9 @@ def test_prepare_ignores_busy_queue_and_only_warms_instances_with_data(prepared_
     from src.l3.services import warmup_service
     monkeypatch.setattr(warmup_service, "parse_busy", lambda: pytest.fail("不得等待解析队列空闲"))
     readiness.prepare_workspace("p", str(workspace), "g", group_only=True)
+    log = next(workspace.glob('logs/model_precompute/*/analysis.log')).read_text(encoding='utf-8')
+    assert '[cache_stats]' in log and '结果目标数=' in log and '结果缓存=' in log
+    assert '"operation": "run_plan"' in log
     # 全量计划：每帧 range 1 + scalars smooth/flat 2 + 位移 1 + 变形坐标 1，共 2 帧；
     # 再加每帧变形比例 2。只有有结果块的实例 A，B 不算（frame-colors 不预算）。
     assert len(calls) == 12

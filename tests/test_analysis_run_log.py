@@ -203,6 +203,48 @@ def test_caught_exception_traceback_is_preserved(tmp_path):
     assert 'Traceback' in text and 'parser failed internally' in text
 
 
+def test_project_inp_counts_definitions_and_instance_memberships(tmp_path, monkeypatch):
+    from src import job_runner
+
+    source = tmp_path / 'model.inp'
+    source.write_text('''*Part, name=P
+*Node
+1,0,0,0
+2,1,0,0
+3,0,1,0
+4,0,0,1
+*Element, type=C3D4
+1,1,2,3,4
+*Elset, elset=Hidden, internal
+1
+*Elset, elset=Visible
+1
+*Solid Section, elset=Hidden, material=Steel
+1.,
+*End Part
+*Assembly, name=A
+*Instance, name=A1, part=P
+*End Instance
+*Instance, name=A2, part=P
+*End Instance
+*End Assembly
+*Material, name=Steel
+*Elastic
+210000.,0.3
+''', encoding='utf-8')
+    monkeypatch.setattr(job_runner, '_log_job', lambda *args, **kwargs: None)
+    parse = analysis_logged('model_parse', workspace_arg='workspace')(job_runner._run_l1_inp)
+    assert parse('42', str(source), str(tmp_path))
+    path = next(tmp_path.glob('logs/model_parse/*/analysis.log'))
+    text = path.read_text(encoding='utf-8')
+    assert '材料=1 截面属性赋值=1' in text
+    assert '实例=2 零件=1 节点=8 单元=2' in text
+    assert '单元集=4 内部=2 非内部=2' in text
+    assert '累计单元成员数（含重复）=4' in text
+    operations = {record['operation'] for record in _stage_records(path)}
+    assert {'parse_inp', 'export_l1'} <= operations
+
+
 def test_solver_timeout_records_elapsed_time_and_output_paths(monkeypatch, tmp_path):
     import subprocess
     from services.model_update.analysis import solver_service
@@ -226,5 +268,5 @@ def test_solver_timeout_records_elapsed_time_and_output_paths(monkeypatch, tmp_p
     record = next(r for r in records if r['operation'] == '_run_local_solver')
     assert record['elapsed_seconds'] >= 0
     assert record['exception_type'] == 'ValidationError'
-    text = path.read_text()
+    text = path.read_text(encoding='utf-8')
     assert 'stdout_log' in text and 'stderr_log' in text

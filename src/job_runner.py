@@ -39,6 +39,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.analysis_run_log import analysis_logged, analysis_timed
+from src.parse_diagnostics import log_inp_definitions, log_model_stats
 
 from src.l3.services.readiness_service import prepare_registered as _prepare_registered
 from src.utils.file_fetch import (
@@ -206,6 +207,7 @@ def _bad(text: str) -> str:  return f'<span class="bad">{text}</span>'
 def _log_elem_type_summary(entity_id: str, workspace: str, source_type: str,
                             filename: str, stage: str) -> None:
     """读取 manifest.db 元素类型分布，写入一条多行 HTML 摘要日志。"""
+    log_model_stats(workspace, source_type, filename)
     manifest_path = os.path.join(workspace, "manifest.db")
     try:
         with sqlite3.connect(manifest_path, timeout=5.0) as conn:
@@ -578,6 +580,16 @@ def _run_l1_odb(odb_id: str, odb_path: str, workspace: str) -> bool:
     return True
 
 
+def _parse_and_export_inp(inp_path, workspace):
+    from src.inp import parse_inp
+    from src.inp.exporter import export_l1
+
+    model = analysis_timed(parse_inp)(inp_path)
+    log_inp_definitions(model)
+    analysis_timed(export_l1)(model, workspace)
+    return model
+
+
 def _run_l1_inp(odb_id: str, inp_path: str, workspace: str) -> bool:
     """
     INP pipeline: parse + export to L1-compatible HDF5 in-process.
@@ -588,10 +600,7 @@ def _run_l1_inp(odb_id: str, inp_path: str, workspace: str) -> bool:
              f"{_kw('L1')}（INP）：解析 {_esc(os.path.basename(inp_path))}",
              stage="l1_inp", percent=5)
     try:
-        from src.inp import parse_inp
-        from src.inp.exporter import export_l1
-        model = parse_inp(inp_path)
-        export_l1(model, workspace)
+        _parse_and_export_inp(inp_path, workspace)
     except Exception as exc:
         _update_status(odb_id, "error", error_msg=f"INP parse/export failed: {exc}")
         _log_job(odb_id, "error",
@@ -818,12 +827,9 @@ def _run_geom_project(project_id: str, inp_path: str, workspace: str) -> bool:
              stage="l1_inp", percent=5)
     try:
         import json as _json
-        from src.inp import parse_inp
-        from src.inp.exporter import export_l1
         from src.inp.summary import compute_inp_summary
-        model = parse_inp(inp_path)
-        export_l1(model, workspace)
-        summary = compute_inp_summary(model)
+        model = _parse_and_export_inp(inp_path, workspace)
+        summary = analysis_timed(compute_inp_summary)(model)
         summary_path = os.path.join(workspace, "model_summary.json")
         with open(summary_path, "w", encoding="utf-8") as _f:
             _json.dump(summary, _f)
@@ -847,7 +853,7 @@ def _run_geom_project(project_id: str, inp_path: str, workspace: str) -> bool:
         _log_job(project_id, "step",
                  f"{_kw('导入 INP catalog')}（测点/参数信息）",
                  stage="catalog", percent=35)
-        import_inp_catalog(inp_path, project_id, model=model)
+        analysis_timed(import_inp_catalog)(inp_path, project_id, model=model)
         logger.info("[%s] Geom: catalog import done", project_id)
         _log_job(project_id, "step",
                  f"{_good('INP catalog 导入完成')}",

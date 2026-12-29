@@ -1,5 +1,5 @@
 """解析流水线的最终屏障：不依赖对外 ready，不使用自动预热的让路队列。"""
-from src.analysis_run_log import analysis_logged
+from src.analysis_run_log import analysis_logged, analysis_timed, write_analysis_log
 import gc
 import json
 import logging
@@ -51,7 +51,7 @@ def prepare_workspace(odb_id: str, workspace: str, result_group=None,
         acquired = True
 
         idx = ModelIndex(odb_id, workspace)
-        idx.load_l2_render_data()
+        analysis_timed(idx.load_l2_render_data)()
         if not idx.is_render_ready or idx.advanced_status != "ready":
             raise PreparationError("渲染几何或高级索引加载失败")
         # 直接注入局部索引，避免触发全局加载回调和自动预热，也不把 running 对外注册。
@@ -81,9 +81,11 @@ def prepare_workspace(odb_id: str, workspace: str, result_group=None,
                 raise PreparationError(f"{t.context} 的实例不属于模型：{sorted(unknown)}")
 
         with cache_store.require_persistent_cache() as entries:
-            warm_color_codes(idx, strict=True)
-            warm_element_mesh_edges(idx, strict=True)
-            views = warm_color_views(idx, strict=True)
+            colors = analysis_timed(warm_color_codes)(idx, strict=True)
+            edges = analysis_timed(warm_element_mesh_edges)(idx, strict=True)
+            views = analysis_timed(warm_color_views)(idx, strict=True)
+            write_analysis_log(f'分类着色={colors} 单元边线={edges} 结果目标数={len(targets)} '
+                               f'显示缓存={views}', 'cache_stats')
             logger.info("prepare %s: color views done %s", odb_id, views)
             if progress is not None:
                 progress(f"几何显示缓存完成：{views}", 0)
@@ -100,10 +102,11 @@ def prepare_workspace(odb_id: str, workspace: str, result_group=None,
                 cache_store.clear_memory()
                 gc.collect()
                 # 子进程各自加载索引并计算，落盘条目并入 entries，退出本 with 时统一核验
-                stats = run_plan_parallel(odb_id, workspace, stub, targets, max_workers=workers,
-                                          entries=entries, progress=progress)
+                stats = analysis_timed(run_plan_parallel)(
+                    odb_id, workspace, stub, targets, max_workers=workers, entries=entries, progress=progress)
             else:
-                stats = run_plan(reg, odb_id, idx, targets, strict=True, progress=progress)
+                stats = analysis_timed(run_plan)(reg, odb_id, idx, targets, strict=True, progress=progress)
+        write_analysis_log(f'结果缓存={stats}', 'cache_stats')
         logger.info("prepare %s: full cache plan done %s", odb_id, stats)
     except Exception as exc:
         raise PreparationError(f"[全量缓存准备失败] {exc}") from exc
