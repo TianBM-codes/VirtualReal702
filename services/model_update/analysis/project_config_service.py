@@ -364,9 +364,12 @@ def save_test_data_mode(
     *,
     test_data_mode: str,
     test_data_source: Optional[str] = None,
+    mode_directions: Optional[dict] = None,
     cursor=None,
 ) -> dict:
     extra = {"test_data_mode": str(test_data_mode).strip()}
+    if mode_directions is not None:
+        extra['mode_directions'] = mode_directions
     if test_data_source is not None:
         extra["test_data_source"] = str(test_data_source).strip()
     return upsert_project_config(

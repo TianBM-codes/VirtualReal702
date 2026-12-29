@@ -662,6 +662,7 @@ def import_unv_data(file_path, project_id, file_id, clear_before_insert=True):
                 project_id=project_id,
                 test_data_mode="modal_unv" if result_kind == "dynamic" else "static_unv",
                 test_data_source="excel" if is_excel else "unv",
+                mode_directions=message.get('mode_directions', {}),
                 cursor=cursor,
             )
 

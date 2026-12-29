@@ -1,5 +1,6 @@
-"""试验模态 Excel 适配层。首张表每行对应一个 (阶次, 测点)，频率单位为 Hz。"""
+"""试验模态 Excel：逐测点长表，或坐标表与按激励方向分组的振型宽表。"""
 import math
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -26,15 +27,14 @@ def _read_sheets(path):
         import xlrd
         book = xlrd.open_workbook(path, on_demand=True)
         try:
-            yield [iter(sheet.row_values(i) for i in range(sheet.nrows)) for sheet in
-                   (book.sheet_by_index(i) for i in range(book.nsheets))]
+            yield {sheet.name: map(sheet.row_values, range(sheet.nrows)) for sheet in book.sheets()}
         finally:
             book.release_resources()
     else:
         from openpyxl import load_workbook
         book = load_workbook(path, read_only=True, data_only=True)
         try:
-            yield [sheet.values for sheet in book.worksheets]
+            yield {sheet.title: sheet.values for sheet in book.worksheets}
         finally:
             book.close()
 
@@ -111,11 +111,105 @@ def _parse_rows(rows, *, nodes=None, modes=None):
     return list(nodes.values()), [], list(modes.values()), {"is_static": False, "is_real": is_real}
 
 
+def _component(value, phase, kind, location):
+    angle = phase % 360
+    if kind == 'real':
+        if angle not in (0, 180) or (value and (value < 0) != (angle == 180)):
+            raise ValidationError(f'{location} Real 为带符号实部，符号与相位不一致或不是实模态')
+        return value, 0.0
+    if value < 0:
+        raise ValidationError(f'{location} 幅值不能为负')
+    if angle in (0, 180):
+        return (value if angle == 0 else -value), 0.0
+    radians = math.radians(angle)
+    return (0.0 if angle in (90, 270) else value * math.cos(radians)), value * math.sin(radians)
+
+
+def _read_block(rows, start, nodes, direction):
+    label = f'{direction} 表第 {start + 1} 列'
+    header = rows[0]
+    phase_header = re.fullmatch(r'(.+?)\s*Hz\s+Phase', str(header[start+1]).strip(), re.I)
+    value_header = re.fullmatch(r'Mode\s+\d+\s+(Real|Magnitude|Amplitude)', str(header[start+2]).strip(), re.I)
+    if not phase_header or not value_header:
+        raise ValidationError(f'{label} 需要频率 Hz Phase 和 Mode 1 Real 或 Magnitude 表头')
+    frequency = _number(phase_header[1], 'frequency', 1)
+    shapes = {}
+    seen = set()
+    for line, row in enumerate(rows[1:], 2):
+        cells = row[start:start+3]
+        if all(value in (None, '') for value in cells):
+            continue
+        location = f'{label} 第 {line} 行'
+        dof = re.fullmatch(r'(\d+)\s*:\s*([+-]?)\s*([XYZ])', str(cells[0]).strip(), re.I)
+        if not dof or len(cells) != 3:
+            raise ValidationError(f'{location} 自由度格式应为 1:+X')
+        nid, axis = int(dof[1]), 'XYZ'.index(dof[3].upper())
+        if nid not in nodes or (nid, axis) in seen:
+            raise ValidationError(f'{location} 测点没有坐标或自由度重复：{cells[0]}')
+        seen.add((nid, axis))
+        phase = _number(cells[1], f'{label} 相位', line)
+        value = _number(cells[2], f'{label} 振型', line)
+        real, imag = _component(value, phase, value_header[1].lower(), location)
+        sign = -1 if dof[2] == '-' else 1
+        shape = shapes.setdefault(nid, {'real': [0.] * 3, 'imag': [0.] * 3})
+        shape['real'][axis], shape['imag'][axis] = sign * real, sign * imag
+    if not shapes or len(seen) != 3 * len(shapes):
+        raise ValidationError(f'{label} 每个响应测点必须包含 X、Y、Z 三个分量')
+    complex_mode = any(any(shape['imag']) for shape in shapes.values())
+    return {'frequency': frequency, 'damping': 0.,
+            'analysis_type': 3 if complex_mode else 2, 'displacements': shapes}
+
+
+def _parse_direction_sheets(sheets, coordinate_name):
+    rows = sheets[coordinate_name]
+    names = {name: key for key in ('nid', 'x', 'y', 'z') for name in (key, *ALIASES[key])}
+    header = [names.get(str(value).strip().lower()) for value in next(rows, ())]
+    if any(header.count(key) != 1 for key in ('nid', 'x', 'y', 'z')):
+        raise ValidationError('坐标表必须包含测点编号、X、Y、Z')
+    nodes, blocks = {}, []
+    for line, row in enumerate(rows, 2):
+        if all(value in (None, '') for value in row):
+            continue
+        node = {key: _number(row[index] if index < len(row) else None, key, line)
+                for index, key in enumerate(header) if key}
+        if node['nid'] in nodes:
+            raise ValidationError(f'坐标表第 {line} 行测点重复')
+        nodes[node['nid']] = dict(node, ics=0, ocs=0)
+    for title, source in sheets.items():
+        direction = title.strip().upper()
+        if title == coordinate_name or direction == '内部':
+            continue
+        rows = list(source)
+        if not rows or not any(value not in (None, '') for row in rows for value in row):
+            continue
+        starts = [index for index, value in enumerate(rows[0])
+                  if re.fullmatch(r'Response\s+DOF', str(value).strip(), re.I)]
+        if not starts and direction not in ('Y', 'Z', 'NZ', 'X'):
+            continue
+        if not starts or starts[-1] + 2 >= len(rows[0]):
+            raise ValidationError(f'{title} 表缺少完整的 Response DOF 数据组')
+        for start in starts:
+            blocks.append((_read_block(rows, start, nodes, direction), direction))
+    if not blocks:
+        raise ValidationError('Excel 没有找到 Response DOF 振型数据')
+    blocks.sort(key=lambda block: block[0]['frequency'])
+    modes, directions = [], {}
+    for number, (mode, direction) in enumerate(blocks, 1):
+        mode['modal_number'] = number
+        modes.append(mode)
+        directions[str(number)] = direction
+    return list(nodes.values()), [], modes, {'is_static': False, 'mode_directions': directions,
+                                            'is_real': all(mode['analysis_type'] == 2 for mode in modes)}
+
+
 def parse_excel_modal_file(file_path):
     try:
         with _read_sheets(file_path) as sheets:
             nodes, modes = {}, {}
-            for sheet_rows in sheets:
+            coordinate_name = next((name for name in sheets if name.strip() == '坐标'), None)
+            if coordinate_name and any(name.strip().upper() in ('Y', 'Z', 'NZ', 'X') for name in sheets):
+                return _parse_direction_sheets(sheets, coordinate_name)
+            for sheet_rows in sheets.values():
                 rows = list(sheet_rows)
                 if not rows or not any(value not in (None, "") for value in rows[0]):
                     continue
